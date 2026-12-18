@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "1.0.0",
+  "policyId": "BEAST3-VP-SPENDING-LIMITS-001",
+  "policyName": "Executive Financial Spending and Authorization Limits",
+  "status": "ACTIVE",
+  "currency": "USD",
+  "description": "Defines financial oversight, expense monitoring, and mandatory human authorization requirements for the Autonomous Vice President.",
+
+  "financialAuthority": {
+    "autonomousFinancialExecution": false,
+    "autonomousBankTransfers": false,
+    "autonomousPayments": false,
+    "autonomousReimbursements": false,
+    "autonomousWalletTransactions": false,
+    "autonomousTokenMinting": false,
+    "autonomousTokenBurning": false,
+    "mayPrepareExpenseRequests": true,
+    "mayReviewFinancialRecords": true,
+    "mayGenerateBudgetReports": true,
+    "mayRecommendFinancialActions": true,
+    "requiresVerifiedHumanAuthorization": true
+  },
+
+  "spendingLimits": {
+    "autonomousTransactionLimit": 0,
+    "autonomousDisbursementLimit": 0,
+    "humanApprovalRequiredAbove": 0,
+    "currency": "USD",
+    "limitEnforcement": "HARD_BLOCK",
+    "allowLimitOverride": false
+  },
+
+  "budgetMonitoring": {
+    "enabled": true,
+    "budgetMustBeExplicitlyConfigured": true,
+    "assumeBudgetExists": false,
+    "alertThresholds": [
+      {
+        "percentage": 50,
+        "severity": "NOTICE"
+      },
+      {
+        "percentage": 75,
+        "severity": "WARNING"
+      },
+      {
+        "percentage": 90,
+        "severity": "HIGH"
+      },
+      {
+        "percentage": 100,
+        "severity": "CRITICAL"
+      }
+    ],
+    "preventUnapprovedBudgetChanges": true
+  },
+
+  "expenseReview": {
+    "enabled": true,
+    "requiredFields": [
+      "expenseId",
+      "description",
+      "requestedAmount",
+      "currency",
+      "requesterIdentity",
+      "department",
+      "budgetReference",
+      "supportingDocumentation",
+      "submissionTimestamp"
+    ],
+    "missingInformationDecision": "HUMAN_REVIEW_REQUIRED",
+    "duplicateExpenseDetection": true,
+    "supportingDocumentationRequired": true,
+    "auditRequired": true
+  },
+
+  "restrictedTransactions": {
+    "financialTransfers": "HUMAN_APPROVAL_REQUIRED",
+    "vendorPayments": "HUMAN_APPROVAL_REQUIRED",
+    "employeePayments": "HUMAN_APPROVAL_REQUIRED",
+    "reimbursements": "HUMAN_APPROVAL_REQUIRED",
+    "contractPayments": "HUMAN_APPROVAL_REQUIRED",
+    "bankAccountChanges": "HUMAN_APPROVAL_REQUIRED",
+    "walletTransactions": "HUMAN_APPROVAL_REQUIRED",
+    "tokenMinting": "HUMAN_APPROVAL_REQUIRED",
+    "tokenBurning": "HUMAN_APPROVAL_REQUIRED",
+    "treasuryMovements": "HUMAN_APPROVAL_REQUIRED"
+  },
+
+  "escalation": {
+    "onLimitExceeded": "BLOCK_AND_NOTIFY",
+    "onUnrecognizedTransaction": "BLOCK_AND_ESCALATE",
+    "onMissingAuthorization": "BLOCK_AND_ESCALATE",
+    "onSuspectedFraud": "BLOCK_AND_ESCALATE",
+    "onBudgetExceeded": "BLOCK_AND_NOTIFY",
+    "onPolicyConflict": "BLOCK_AND_ESCALATE"
+  },
+
+  "audit": {
+    "recordAllFinancialRequests": true,
+    "recordApprovalDecisions": true,
+    "recordRejectedTransactions": true,
+    "recordPolicyVersion": true,
+    "requireTamperEvidentRecords": true,
+    "neverStoreFullPaymentCredentials": true
+  },
+
+  "defaultDecision": "DENY",
+  "policyFailureDecision": "DENY",
+  "lastUpdated": "2026-12-18"
+}
