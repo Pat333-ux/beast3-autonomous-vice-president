@@ -1,0 +1,101 @@
+
+# ==========================================
+# BEAST 3.0 AUTONOMOUS VICE PRESIDENT
+# Docker Compose Infrastructure
+# ==========================================
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: beast3-vice-president
+    restart: unless-stopped
+
+    environment:
+      NODE_ENV: production
+      APP_NAME: BEAST3-Autonomous-Vice-President
+      APP_HOST: 0.0.0.0
+      APP_PORT: 3000
+      LOG_LEVEL: info
+
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379
+
+      AUTH_ENABLED: "true"
+      DELEGATED_APPROVALS_ENABLED: "false"
+      AUTOMATIC_APPROVALS_ENABLED: "false"
+      FINANCIAL_AUTOMATION_ENABLED: "false"
+      HUMAN_ESCALATION_ENABLED: "true"
+      FAIL_CLOSED_ON_AUTHORIZATION_ERROR: "true"
+      AUDIT_LOGGING_ENABLED: "true"
+
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    networks:
+      - beast3-internal
+
+    security_opt:
+      - no-new-privileges:true
+
+    read_only: true
+
+    tmpfs:
+      - /tmp
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: beast3-vice-president-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-beast3_vice_president}
+      POSTGRES_USER: ${POSTGRES_USER:-beast3}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local environment}
+    
+    volumes:
+      - beast3-postgres-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-beast3} -d ${POSTGRES_DB:-beast3_vice_president}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - beast3-internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: beast3-vice-president-redis
+    restart: unless-stopped
+
+    command: ["redis-server", "--appendonly", "yes"]
+
+    volumes:
+      - beast3-redis-data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - beast3-internal
+
+networks:
+  beast3-internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  beast3-postgres-data:
+  beast3-redis-data:
