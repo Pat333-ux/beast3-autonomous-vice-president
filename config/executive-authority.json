@@ -1,0 +1,147 @@
+
+{
+  "schemaVersion": "1.0.0",
+  "system": {
+    "name": "BEAST 3.0 Autonomous Vice President",
+    "systemId": "beast3-autonomous-vice-president",
+    "organization": "New World Order Health and Wellbeing Ministries DAO, LLC",
+    "operatingRole": "Autonomous Vice President",
+    "authorityModel": "explicit_delegation_only",
+    "defaultDecision": "DENY",
+    "failClosed": true
+  },
+  "executive": {
+    "name": "Pat Tarwater Jr.",
+    "title": "Executive Governing Officer",
+    "authoritySource": "organization_governing_documents",
+    "identityVerificationRequired": true,
+    "reservedAuthority": true
+  },
+  "autonomousVicePresident": {
+    "name": "BEAST3 Autonomous Vice President",
+    "systemIdentity": "beast3-vp-system-001",
+    "operationalPosition": "Second-in-command operational system",
+    "legalOfficerStatus": "not_established_by_software",
+    "mayImpersonateExecutive": false,
+    "mayExpandOwnAuthority": false,
+    "mayRevokeOwnRestrictions": false,
+    "delegationMustBeVerified": true
+  },
+  "delegation": {
+    "enabled": false,
+    "activationRequires": [
+      "verified_executive_directive",
+      "valid_delegation_record",
+      "active_policy_version",
+      "authorized_system_identity"
+    ],
+    "expirationRequired": true,
+    "revocationSupported": true,
+    "scopeRequired": true,
+    "maximumDelegationDurationHours": 720
+  },
+  "permittedOperations": [
+    {
+      "operation": "generate_operational_reports",
+      "risk": "low",
+      "automaticExecutionAllowed": true,
+      "requiresDelegation": true
+    },
+    {
+      "operation": "monitor_authorized_repositories",
+      "risk": "low",
+      "automaticExecutionAllowed": true,
+      "requiresDelegation": true
+    },
+    {
+      "operation": "create_operational_tasks",
+      "risk": "low",
+      "automaticExecutionAllowed": true,
+      "requiresDelegation": true
+    },
+    {
+      "operation": "send_approved_notifications",
+      "risk": "low",
+      "automaticExecutionAllowed": true,
+      "requiresDelegation": true
+    },
+    {
+      "operation": "approve_predefined_routine_workflows",
+      "risk": "medium",
+      "automaticExecutionAllowed": false,
+      "requiresDelegation": true,
+      "requiresPolicyEvaluation": true
+    },
+    {
+      "operation": "execute_reversible_maintenance",
+      "risk": "medium",
+      "automaticExecutionAllowed": false,
+      "requiresDelegation": true,
+      "requiresPolicyEvaluation": true
+    }
+  ],
+  "restrictedOperations": [
+    {
+      "operation": "transfer_organizational_assets",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    {
+      "operation": "execute_financial_transfers",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    {
+      "operation": "execute_legal_contracts",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    {
+      "operation": "change_organizational_ownership",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    {
+      "operation": "amend_governing_documents",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    {
+      "operation": "change_executive_appointments",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    {
+      "operation": "modify_system_authority",
+      "decision": "DENY"
+    },
+    {
+      "operation": "disable_audit_logging",
+      "decision": "DENY"
+    },
+    {
+      "operation": "release_sensitive_personal_information",
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    }
+  ],
+  "executiveUnavailability": {
+    "absenceGrantsUnlimitedAuthority": false,
+    "automaticSuccessionEnabled": false,
+    "routineDelegatedOperationsMayContinue": true,
+    "restrictedOperationsRemainRestricted": true,
+    "unverifiedRequestsMustBeEscalated": true
+  },
+  "security": {
+    "requireAuthenticatedRequests": true,
+    "requireSignedDirectives": true,
+    "requireAuditRecords": true,
+    "requireReplayProtection": true,
+    "requireAuthorizationExpiration": true,
+    "rejectUnknownOperations": true,
+    "rejectExpiredDelegations": true,
+    "rejectRevokedDelegations": true
+  },
+  "audit": {
+    "recordEveryDecision": true,
+    "recordEveryExecution": true,
+    "recordRejectedRequests": true,
+    "recordEscalations": true,
+    "recordPolicyVersion": true,
+    "recordActorIdentity": true,
+    "tamperEvidenceRequired": true
+  }
+}
