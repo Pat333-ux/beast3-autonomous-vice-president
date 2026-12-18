@@ -1,0 +1,81 @@
+
+# ==========================================
+# BEAST 3.0 AUTONOMOUS VICE PRESIDENT
+# Dependency Review and Supply Chain Protection
+# ==========================================
+
+name: BEAST3 Dependency Review
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Review Dependency Changes
+    runs-on: ubuntu-latest
+
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: always
+
+  package-audit:
+    name: Audit Installed Packages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Check complete dependency tree
+        run: npm audit --audit-level=high
+
+  lockfile-validation:
+    name: Validate Dependency Lockfile
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify lockfile exists
+        run: |
+          if [ ! -f package-lock.json ]; then
+            echo "ERROR: package-lock.json is missing."
+            exit 1
+          fi
+
+      - name: Verify lockfile consistency
+        run: npm ci --ignore-scripts
