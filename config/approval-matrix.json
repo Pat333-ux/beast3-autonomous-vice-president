@@ -1,0 +1,176 @@
+
+{
+  "schemaVersion": "1.0.0",
+  "policyId": "BEAST3-APPROVAL-MATRIX-001",
+  "organization": "New World Order Health and Wellbeing Ministries DAO, LLC",
+  "system": "BEAST 3.0 Autonomous Vice President",
+
+  "globalRules": {
+    "defaultDecision": "DENY",
+    "automaticApprovalEnabled": false,
+    "delegationRequired": true,
+    "identityVerificationRequired": true,
+    "policyEvaluationRequired": true,
+    "auditRecordRequired": true,
+    "failClosed": true,
+    "unknownOperationDecision": "DENY"
+  },
+
+  "decisionTypes": [
+    "APPROVE",
+    "REJECT",
+    "HUMAN_APPROVAL_REQUIRED",
+    "ESCALATE"
+  ],
+
+  "approvalCategories": {
+    "administrative": {
+      "description": "Routine administrative operations.",
+      "operations": [
+        "generate_operational_reports",
+        "create_operational_tasks",
+        "update_task_status",
+        "schedule_approved_meetings",
+        "send_approved_notifications"
+      ],
+      "defaultDecision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true
+    },
+
+    "technical": {
+      "description": "Authorized technical maintenance and repository oversight.",
+      "operations": [
+        "monitor_authorized_repositories",
+        "review_build_results",
+        "create_github_issues",
+        "generate_security_reports",
+        "run_approved_tests"
+      ],
+      "defaultDecision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true
+    },
+
+    "programs": {
+      "description": "Organizational program coordination.",
+      "operations": [
+        "monitor_program_status",
+        "generate_program_reports",
+        "coordinate_approved_tasks",
+        "notify_authorized_program_staff"
+      ],
+      "defaultDecision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true
+    },
+
+    "financial": {
+      "description": "Budget and financial administration.",
+      "operations": [
+        "review_budget_status",
+        "generate_expense_reports",
+        "flag_unusual_transactions",
+        "prepare_payment_requests"
+      ],
+      "defaultDecision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true
+    },
+
+    "security": {
+      "description": "Security and access-control operations.",
+      "operations": [
+        "monitor_security_alerts",
+        "generate_security_reports",
+        "identify_permission_anomalies"
+      ],
+      "defaultDecision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true
+    }
+  },
+
+  "restrictedOperations": {
+    "financial_transfers": {
+      "decision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false
+    },
+    "contract_execution": {
+      "decision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false
+    },
+    "ownership_changes": {
+      "decision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false
+    },
+    "executive_appointments": {
+      "decision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false
+    },
+    "governance_amendments": {
+      "decision": "HUMAN_APPROVAL_REQUIRED",
+      "automaticApprovalAllowed": false
+    },
+    "permission_expansion": {
+      "decision": "DENY",
+      "automaticApprovalAllowed": false
+    },
+    "audit_disabling": {
+      "decision": "DENY",
+      "automaticApprovalAllowed": false
+    }
+  },
+
+  "riskRules": {
+    "LOW": {
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true
+    },
+    "MEDIUM": {
+      "automaticApprovalAllowed": false,
+      "delegationRequired": true,
+      "additionalPolicyReview": true
+    },
+    "HIGH": {
+      "decision": "HUMAN_APPROVAL_REQUIRED"
+    },
+    "CRITICAL": {
+      "decision": "DENY"
+    }
+  },
+
+  "escalation": {
+    "enabled": true,
+    "escalateWhen": [
+      "missing_delegation",
+      "expired_delegation",
+      "revoked_delegation",
+      "unknown_operation",
+      "policy_conflict",
+      "risk_threshold_exceeded",
+      "identity_verification_failure",
+      "financial_authorization_required",
+      "security_policy_violation"
+    ],
+    "escalationTarget": "authorized_human_reviewer",
+    "escalationMustBeAudited": true
+  },
+
+  "approvalRecord": {
+    "requiredFields": [
+      "requestId",
+      "operation",
+      "requesterIdentity",
+      "decision",
+      "policyId",
+      "policyVersion",
+      "delegationId",
+      "timestamp",
+      "reason"
+    ],
+    "recordRejectedRequests": true,
+    "recordEscalations": true,
+    "recordExecutionResults": true
+  }
+}
