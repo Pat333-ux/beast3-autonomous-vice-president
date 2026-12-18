@@ -1,0 +1,81 @@
+
+# ==========================================
+# BEAST 3.0 AUTONOMOUS VICE PRESIDENT
+# Docker Build Exclusions
+# ==========================================
+
+# Dependencies installed separately during build
+node_modules
+npm-debug.log
+.npm
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+secrets
+private-keys
+credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+service-account*.json
+
+# Git metadata
+.git
+.gitignore
+.gitattributes
+
+# Documentation not required at runtime
+docs
+README.md
+LICENSE
+
+# Local development and editor files
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Local databases and backups
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+*.backup
+database/local
+database/backups
+
+# Logs and temporary files
+logs
+*.log
+tmp
+temp
+.cache
+
+# Test and coverage output
+coverage
+test-results
+playwright-report
+.nyc_output
+
+# Existing build artifacts
+dist
+build
+
+# Infrastructure state and local overrides
+.terraform
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+docker-compose.override.yml
+
+# Generated reports and local artifacts
+security-reports
+dependency-reports
+*.pid
+*.pid.lock
