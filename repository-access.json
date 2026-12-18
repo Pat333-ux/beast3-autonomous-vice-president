@@ -1,0 +1,106 @@
+{
+  "schemaVersion": "1.0.0",
+  "policyId": "BEAST3-VP-REPOSITORY-ACCESS-001",
+  "policyName": "GitHub Repository Access and Protection Policy",
+  "status": "ACTIVE",
+
+  "platform": {
+    "provider": "GitHub",
+    "organization": "New-World-Order-Llc",
+    "ownerAccount": "Pat333-ux",
+    "repositoryDiscovery": "AUTHORIZED_SCOPE_ONLY"
+  },
+
+  "accessModel": {
+    "model": "LEAST_PRIVILEGE",
+    "defaultPermission": "READ_ONLY",
+    "requireExplicitRepositoryAuthorization": true,
+    "requireVerifiedMachineIdentity": true,
+    "requireCredentialExpiration": true,
+    "requireAuditLogging": true,
+    "allowCredentialSharing": false,
+    "allowPersonalTokenStorage": false
+  },
+
+  "permittedOperations": {
+    "readRepositoryMetadata": true,
+    "readAuthorizedSourceCode": true,
+    "readIssues": true,
+    "readPullRequests": true,
+    "readWorkflowResults": true,
+    "monitorSecurityAlerts": true,
+    "preparePullRequests": true,
+    "prepareIssueReports": true,
+    "recommendCodeChanges": true,
+    "mergePullRequests": false,
+    "deleteRepositories": false,
+    "changeRepositoryOwnership": false,
+    "changeOrganizationSettings": false,
+    "modifyBranchProtection": false,
+    "modifySecuritySettings": false,
+    "publishReleases": false,
+    "modifySecrets": false
+  },
+
+  "writeAuthorization": {
+    "enabled": false,
+    "requiresExplicitDelegation": true,
+    "requiresHumanApproval": true,
+    "requiresPullRequestReview": true,
+    "directToProtectedBranch": false,
+    "allowForcePush": false,
+    "allowHistoryRewrite": false
+  },
+
+  "repositoryRestrictions": {
+    "privateRepositoriesRequireExplicitAuthorization": true,
+    "publicRepositoriesMayBeReadWithoutWriteAuthority": true,
+    "unknownRepositories": "DENY",
+    "forkCreation": "HUMAN_APPROVAL_REQUIRED",
+    "repositoryDeletion": "DENY",
+    "ownershipTransfer": "DENY"
+  },
+
+  "credentialSecurity": {
+    "useGitHubAppIdentity": true,
+    "storeCredentialsInEnvironmentOrSecretManager": true,
+    "neverCommitCredentials": true,
+    "neverExposePrivateKeys": true,
+    "requireCredentialRotation": true,
+    "revokeCompromisedCredentials": true,
+    "requireShortLivedTokensWhenSupported": true
+  },
+
+  "approvalRequirements": {
+    "codeChanges": "HUMAN_APPROVAL_REQUIRED",
+    "pullRequestMerges": "HUMAN_APPROVAL_REQUIRED",
+    "workflowChanges": "HUMAN_APPROVAL_REQUIRED",
+    "securityConfigurationChanges": "HUMAN_APPROVAL_REQUIRED",
+    "repositoryDeletion": "DENY",
+    "ownershipChanges": "DENY"
+  },
+
+  "audit": {
+    "recordRepositoryAccess": true,
+    "recordCredentialIdentity": true,
+    "recordReadOperations": true,
+    "recordWriteRequests": true,
+    "recordApprovalDecisions": true,
+    "recordDeniedOperations": true,
+    "neverRecordCredentialValues": true,
+    "requireTamperEvidentRecords": true
+  },
+
+  "failureHandling": {
+    "missingCredential": "DENY",
+    "expiredCredential": "DENY",
+    "unknownRepository": "DENY",
+    "permissionMismatch": "DENY",
+    "auditFailure": "SUSPEND_WRITE_OPERATIONS",
+    "identityVerificationFailure": "DENY"
+  },
+
+  "defaultDecision": "DENY",
+  "policyFailureDecision": "DENY",
+  "lastUpdated": "2026-12-18"
+}
