@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "1.0.0",
+  "policyId": "BEAST3-VP-OPERATING-HOURS-001",
+  "policyName": "Autonomous Vice President Operating Schedule",
+  "status": "ACTIVE",
+  "timezone": "America/Indiana/Indianapolis",
+
+  "operatingMode": {
+    "mode": "CONTINUOUS",
+    "description": "The system may monitor authorized operations continuously, including outside normal business hours.",
+    "continuousMonitoring": true,
+    "continuousTaskProcessing": true,
+    "continuousEmergencyMonitoring": true,
+    "continuousExecutiveReporting": true
+  },
+
+  "businessHours": {
+    "enabled": true,
+    "schedule": {
+      "monday": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "tuesday": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "wednesday": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "thursday": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "friday": {
+        "start": "09:00",
+        "end": "17:00"
+      },
+      "saturday": null,
+      "sunday": null
+    },
+    "weekendOperations": "MONITORING_ONLY",
+    "holidayOperations": "MONITORING_ONLY"
+  },
+
+  "afterHoursPolicy": {
+    "monitoringAllowed": true,
+    "routineExecutionAllowed": true,
+    "highRiskExecutionAllowed": false,
+    "financialExecutionAllowed": false,
+    "legalCommitmentsAllowed": false,
+    "governanceAmendmentsAllowed": false,
+    "reservedDecisionsRequireHumanApproval": true
+  },
+
+  "executiveAvailability": {
+    "availabilityMustBeVerified": true,
+    "absenceMayActivateContinuityProcedures": true,
+    "absenceDoesNotGrantUnlimitedAuthority": true,
+    "unverifiedAvailabilityDecision": "ASSUME_UNAVAILABLE",
+    "successionMustFollowConfiguredPolicy": true,
+    "requireDelegationVerification": true
+  },
+
+  "maintenance": {
+    "scheduledMaintenanceAllowed": true,
+    "maintenanceWindow": {
+      "day": "SUNDAY",
+      "start": "02:00",
+      "end": "04:00"
+    },
+    "criticalSecurityMonitoringDuringMaintenance": true,
+    "disableAuditLoggingDuringMaintenance": false
+  },
+
+  "failureHandling": {
+    "scheduleConfigurationFailure": "DENY_AUTOMATED_EXECUTION",
+    "timezoneResolutionFailure": "REQUIRE_HUMAN_REVIEW",
+    "clockSynchronizationFailure": "SUSPEND_TIME_SENSITIVE_ACTIONS",
+    "emergencyEscalationAvailable": true
+  },
+
+  "audit": {
+    "recordOperatingModeChanges": true,
+    "recordAfterHoursActions": true,
+    "recordMaintenanceEvents": true,
+    "recordExecutiveAvailabilityChanges": true,
+    "requireTimestamp": true
+  },
+
+  "defaultDecision": "MONITOR_ONLY",
+  "policyFailureDecision": "DENY",
+  "lastUpdated": "2026-12-18"
+}
