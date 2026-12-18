@@ -1,0 +1,99 @@
+
+# ==========================================
+# BEAST 3.0 AUTONOMOUS VICE PRESIDENT
+# Controlled Deployment Workflow
+# ==========================================
+
+name: BEAST3 Controlled Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Deployment environment"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+      approval_reference:
+        description: "Reference to the authorized deployment approval"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beast3-deployment-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      - name: Lint validation
+        run: npm run lint
+
+      - name: Automated tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Verify deployment approval reference
+        env:
+          APPROVAL_REFERENCE: ${{ inputs.approval_reference }}
+        run: |
+          if [ -z "$APPROVAL_REFERENCE" ]; then
+            echo "Deployment approval reference is required."
+            exit 1
+          fi
+
+          echo "Approval reference supplied."
+          echo "Actual authorization must be verified by the deployment environment."
+
+  deploy:
+    name: Deploy Application
+    runs-on: ubuntu-latest
+    needs: validate
+
+    environment:
+      name: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deployment authorization checkpoint
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          APPROVAL_REFERENCE: ${{ inputs.approval_reference }}
+        run: |
+          echo "Deployment environment: $DEPLOY_ENVIRONMENT"
+          echo "Approval reference: $APPROVAL_REFERENCE"
+          echo "Configure an external deployment authorization verifier before enabling deployment."
+
+      - name: Deployment placeholder
+        run: |
+          echo "No deployment performed."
+          echo "Connect an approved deployment provider and configure its credentials."
+          echo "Production deployment remains disabled until authorization verification is implemented."
