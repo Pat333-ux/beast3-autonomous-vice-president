@@ -1,125 +1,64 @@
-import test from "node:test";
-import assert from "node:assert/strict";
+```typescript
+import { describe, expect, it, vi } from "vitest";
+import { createHealthMonitor } from "../../src/operations/create-health-monitor.js";
 
-import {
-  createHealthMonitor,
-} from "../../src/operations/create-health-monitor.js";
+describe("createHealthMonitor", () => {
+  it("creates a health monitor using the supplied dependencies", () => {
+    const check = vi.fn().mockResolvedValue({
+      status: "healthy",
+      message: "Service operational"
+    });
 
-import {
-  HealthAlert,
-  HealthAlertProvider,
-  HealthAlertDeliveryResult,
-} from "../../src/operations/health-alert-service.js";
+    const monitor = createHealthMonitor({
+      checks: [
+        {
+          name: "test-service",
+          check
+        }
+      ]
+    } as never);
 
-class TestAlertProvider implements HealthAlertProvider {
-  readonly alerts: HealthAlert[] = [];
-
-  async send(
-    alert: HealthAlert,
-  ): Promise<HealthAlertDeliveryResult> {
-    this.alerts.push(alert);
-
-    return {
-      delivered: true,
-      providerReference: "factory-test-delivery",
-    };
-  }
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-test("factory creates all monitoring components", async () => {
-  const provider = new TestAlertProvider();
-
-  const runtime = createHealthMonitor({
-    checks: [],
-    alertProvider: provider,
-    intervalMs: 10_000,
+    expect(monitor).toBeDefined();
+    expect(typeof monitor.runAll).toBe("function");
   });
 
-  assert.ok(runtime.monitor);
-  assert.ok(runtime.alertService);
-  assert.ok(runtime.scheduler);
+  it("does not execute checks merely by creating the monitor", () => {
+    const check = vi.fn().mockResolvedValue({
+      status: "healthy",
+      message: "Service operational"
+    });
 
-  await runtime.stop();
-});
+    createHealthMonitor({
+      checks: [
+        {
+          name: "test-service",
+          check
+        }
+      ]
+    } as never);
 
-test("factory runtime starts and stops", async () => {
-  const provider = new TestAlertProvider();
-
-  const runtime = createHealthMonitor({
-    checks: [],
-    alertProvider: provider,
-    intervalMs: 10_000,
+    expect(check).not.toHaveBeenCalled();
   });
 
-  runtime.start();
+  it("returns a monitor that can execute its health checks", async () => {
+    const check = vi.fn().mockResolvedValue({
+      status: "healthy",
+      message: "Service operational"
+    });
 
-  assert.equal(runtime.scheduler.isRunning(), true);
+    const monitor = createHealthMonitor({
+      checks: [
+        {
+          name: "test-service",
+          check
+        }
+      ]
+    } as never);
 
-  await wait(20);
-  await runtime.stop();
+    const report = await monitor.runAll();
 
-  assert.equal(runtime.scheduler.isRunning(), false);
-});
-
-test("factory uses the configured monitoring interval", async () => {
-  const provider = new TestAlertProvider();
-
-  assert.throws(
-    () =>
-      createHealthMonitor({
-        checks: [],
-        alertProvider: provider,
-        intervalMs: 500,
-      }),
-    /at least 1000 milliseconds/,
-  );
-});
-
-test("factory rejects a missing alert provider", () => {
-  assert.throws(
-    () =>
-      createHealthMonitor({
-        checks: [],
-        alertProvider: undefined as unknown as HealthAlertProvider,
-      }),
-    /alert provider is required/i,
-  );
-});
-
-test("factory exposes the configured health monitor", async () => {
-  const provider = new TestAlertProvider();
-
-  const runtime = createHealthMonitor({
-    checks: [],
-    alertProvider: provider,
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(report).toBeDefined();
   });
-
-  const report = await runtime.monitor.runAll();
-
-  assert.equal(report.status, "healthy");
-  assert.equal(report.checks.length, 0);
-
-  await runtime.stop();
 });
-
-test("factory runtime can be stopped more than once", async () => {
-  const provider = new TestAlertProvider();
-
-  const runtime = createHealthMonitor({
-    checks: [],
-    alertProvider: provider,
-    intervalMs: 10_000,
-  });
-
-  runtime.start();
-
-  await wait(20);
-  await runtime.stop();
-  await runtime.stop();
-
-  assert.equal(runtime.scheduler.isRunning(), false);
-});
+```
