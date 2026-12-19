@@ -1,464 +1,333 @@
 
-import {
-  type DecisionCategory,
-  type DecisionPriority,
-} from "./decision-types";
+export type AuthorizationRouteStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "returned"
+  | "cancelled";
 
-import {
-  type DelegatedAuthority,
-  type ExecutiveRole,
-  type AuthorizationPolicyResult,
-  DecisionAuthorizationPolicy,
-} from "./authorization-policy";
-
-export type ReviewerDecision =
+export type AuthorizationReviewDecision =
   | "approved"
   | "rejected"
   | "returned";
 
 export interface AuthorizationReviewer {
-  officerId: string;
-  role: ExecutiveRole;
-  authority: DelegatedAuthority;
-}
-
-export interface AuthorizationRouteRequest {
-  decisionId: string;
-  category: DecisionCategory;
-  priority: DecisionPriority;
-  requestedBy: string;
-  reviewers: AuthorizationReviewer[];
-  requiredApprovals?: number;
-  financialAmount?: number;
-  currency?: string;
-  requiresIndependentReview?: boolean;
+  reviewerId: string;
+  role: string;
 }
 
 export interface AuthorizationReview {
   reviewerId: string;
-  reviewerRole: ExecutiveRole;
-  decision: ReviewerDecision;
+  reviewerRole: string;
+  decision: AuthorizationReviewDecision;
+  comments: string;
   reviewedAt: string;
-  comments?: string;
-  authorizationReference: string;
+  authorizationReference?: string;
 }
 
 export interface AuthorizationRoute {
+  id: string;
   decisionId: string;
-  status:
-    | "awaiting_review"
-    | "approved"
-    | "rejected"
-    | "returned"
-    | "review_blocked";
-  requiredApprovals: number;
+  reviewers: AuthorizationReviewer[];
   reviews: AuthorizationReview[];
-  assignedReviewerIds: string[];
-  outstandingReviewerIds: string[];
+  status: AuthorizationRouteStatus;
+  requiredApprovals: number;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface AuthorizationRouteResult {
+export interface CreateAuthorizationRouteRequest {
+  decisionId: string;
+  reviewers: AuthorizationReviewer[];
+  requiredApprovals: number;
+}
+
+export interface RecordAuthorizationReviewRequest {
+  routeId: string;
+  reviewerId: string;
+  decision: AuthorizationReviewDecision;
+  comments: string;
+  authorizationReference?: string;
+}
+
+export interface AuthorizationRouterResult<T> {
   success: boolean;
-  route?: AuthorizationRoute;
-  policyResults: AuthorizationPolicyResult[];
-  errors: string[];
+  data?: T;
+  error?: string;
 }
 
 export interface AuthorizationRouterOptions {
   clock?: () => Date;
-  policy?: DecisionAuthorizationPolicy;
+  createId?: () => string;
 }
 
 export class DecisionAuthorizationRouter {
-  private readonly clock: () => Date;
-  private readonly policy: DecisionAuthorizationPolicy;
-  private readonly routes = new Map<
-    string,
-    AuthorizationRoute
-  >();
+  private readonly routes = new Map<string, AuthorizationRoute>();
 
-  public constructor(
-    options: AuthorizationRouterOptions = {},
-  ) {
+  private readonly clock: () => Date;
+
+  private readonly createId: () => string;
+
+  constructor(options: AuthorizationRouterOptions = {}) {
     this.clock = options.clock ?? (() => new Date());
-    this.policy =
-      options.policy ??
-      new DecisionAuthorizationPolicy({
-        clock: this.clock,
+
+    this.createId =
+      options.createId ??
+      (() => {
+        if (
+          typeof globalThis.crypto === "undefined" ||
+          typeof globalThis.crypto.randomUUID !== "function"
+        ) {
+          throw new Error(
+            "Secure UUID generation is unavailable."
+          );
+        }
+
+        return globalThis.crypto.randomUUID();
       });
   }
 
-  public createRoute(
-    request: AuthorizationRouteRequest,
-  ): AuthorizationRouteResult {
-    const errors: string[] = [];
-    const policyResults: AuthorizationPolicyResult[] = [];
-
+  createRoute(
+    request: CreateAuthorizationRouteRequest
+  ): AuthorizationRouterResult<AuthorizationRoute> {
     if (!request.decisionId.trim()) {
-      errors.push("Decision ID is required.");
-    }
-
-    if (!request.requestedBy.trim()) {
-      errors.push("Requesting officer ID is required.");
-    }
-
-    if (this.routes.has(request.decisionId)) {
-      errors.push(
-        "An authorization route already exists for this decision.",
-      );
+      return {
+        success: false,
+        error: "Decision ID is required.",
+      };
     }
 
     if (
-      !Array.isArray(request.reviewers) ||
-      request.reviewers.length === 0
+      !Number.isInteger(request.requiredApprovals) ||
+      request.requiredApprovals < 1
     ) {
-      errors.push(
-        "At least one human reviewer must be assigned.",
-      );
+      return {
+        success: false,
+        error: "At least one approval is required.",
+      };
     }
 
-    const reviewerIds = new Set<string>();
+    if (request.reviewers.length === 0) {
+      return {
+        success: false,
+        error: "At least one reviewer must be assigned.",
+      };
+    }
+
+    if (request.requiredApprovals > request.reviewers.length) {
+      return {
+        success: false,
+        error:
+          "Required approvals cannot exceed assigned reviewers.",
+      };
+    }
+
+    const reviewerIds = request.reviewers.map(
+      (reviewer) => reviewer.reviewerId
+    );
+
+    if (new Set(reviewerIds).size !== reviewerIds.length) {
+      return {
+        success: false,
+        error: "Duplicate reviewer assignments are not allowed.",
+      };
+    }
 
     for (const reviewer of request.reviewers) {
       if (
-        !reviewer ||
-        typeof reviewer.officerId !== "string" ||
-        !reviewer.officerId.trim()
+        !reviewer.reviewerId.trim() ||
+        !reviewer.role.trim()
       ) {
-        errors.push("A reviewer has an invalid officer ID.");
-        continue;
-      }
-
-      if (reviewerIds.has(reviewer.officerId)) {
-        errors.push(
-          `Reviewer ${reviewer.officerId} appears more than once.`,
-        );
-      }
-
-      reviewerIds.add(reviewer.officerId);
-
-      if (reviewer.officerId === request.requestedBy) {
-        errors.push(
-          "The requester cannot be assigned as their own reviewer.",
-        );
-      }
-
-      const policyResult = this.policy.evaluate({
-        decisionId: request.decisionId,
-        category: request.category,
-        priority: request.priority,
-        requestedBy: request.requestedBy,
-        reviewerId: reviewer.officerId,
-        reviewerRole: reviewer.role,
-        authority: reviewer.authority,
-        financialAmount: request.financialAmount,
-        currency: request.currency,
-        requiresIndependentReview:
-          request.requiresIndependentReview,
-      });
-
-      policyResults.push(policyResult);
-
-      if (!policyResult.permitted) {
-        errors.push(
-          `Reviewer ${reviewer.officerId} failed authorization policy evaluation.`,
-        );
+        return {
+          success: false,
+          error: "Every reviewer needs an ID and role.",
+        };
       }
     }
 
-    const policyApprovalCount =
-      policyResults.length > 0
-        ? Math.max(
-            ...policyResults.map(
-              (result) => result.requiredApprovals,
-            ),
-          )
-        : 1;
-
-    const requiredApprovals =
-      request.requiredApprovals ?? policyApprovalCount;
-
-    if (
-      !Number.isInteger(requiredApprovals) ||
-      requiredApprovals < 1
-    ) {
-      errors.push(
-        "Required approval count must be a positive integer.",
-      );
-    }
-
-    if (
-      requiredApprovals > reviewerIds.size
-    ) {
-      errors.push(
-        "Assigned eligible reviewers are fewer than required approvals.",
-      );
-    }
-
-    if (errors.length > 0) {
-      return {
-        success: false,
-        policyResults,
-        errors,
-      };
-    }
-
-    const now = this.clock();
-
-    if (Number.isNaN(now.getTime())) {
-      return {
-        success: false,
-        policyResults,
-        errors: [
-          "The configured clock returned an invalid date.",
-        ],
-      };
-    }
-
-    const timestamp = now.toISOString();
+    const now = this.clock().toISOString();
 
     const route: AuthorizationRoute = {
+      id: this.createId(),
       decisionId: request.decisionId,
-      status: "awaiting_review",
-      requiredApprovals,
+      reviewers: request.reviewers.map((reviewer) => ({
+        ...reviewer,
+      })),
       reviews: [],
-      assignedReviewerIds: [...reviewerIds],
-      outstandingReviewerIds: [...reviewerIds],
-      createdAt: timestamp,
-      updatedAt: timestamp,
+      status: "pending",
+      requiredApprovals: request.requiredApprovals,
+      createdAt: now,
+      updatedAt: now,
     };
 
-    this.routes.set(request.decisionId, route);
+    this.routes.set(route.id, route);
 
     return {
       success: true,
-      route: this.copyRoute(route),
-      policyResults,
-      errors: [],
+      data: this.copyRoute(route),
     };
   }
 
-  public recordReview(
-    decisionId: string,
-    reviewerId: string,
-    decision: ReviewerDecision,
-    authorizationReference: string,
-    comments?: string,
-  ): AuthorizationRouteResult {
-    const route = this.routes.get(decisionId);
+  recordReview(
+    request: RecordAuthorizationReviewRequest
+  ): AuthorizationRouterResult<AuthorizationRoute> {
+    const route = this.routes.get(request.routeId);
 
     if (!route) {
-      return this.failure(
-        "Authorization route was not found.",
-      );
+      return {
+        success: false,
+        error: "Authorization route not found.",
+      };
     }
 
-    if (route.status !== "awaiting_review") {
-      return this.failure(
-        "This authorization route is no longer accepting reviews.",
-        route,
-      );
+    if (route.status !== "pending") {
+      return {
+        success: false,
+        error: "This authorization route is no longer pending.",
+      };
     }
 
-    if (
-      !route.assignedReviewerIds.includes(reviewerId)
-    ) {
-      return this.failure(
-        "Reviewer is not assigned to this authorization route.",
-        route,
-      );
-    }
-
-    if (
-      route.reviews.some(
-        (review) => review.reviewerId === reviewerId,
-      )
-    ) {
-      return this.failure(
-        "This reviewer has already submitted a review.",
-        route,
-      );
-    }
-
-    if (
-      !["approved", "rejected", "returned"].includes(
-        decision,
-      )
-    ) {
-      return this.failure(
-        "Reviewer decision is invalid.",
-        route,
-      );
-    }
-
-    if (!authorizationReference.trim()) {
-      return this.failure(
-        "An authorization reference is required.",
-        route,
-      );
-    }
-
-    if (
-      comments !== undefined &&
-      typeof comments !== "string"
-    ) {
-      return this.failure(
-        "Review comments must be a string.",
-        route,
-      );
-    }
-
-    const now = this.clock();
-
-    if (Number.isNaN(now.getTime())) {
-      return this.failure(
-        "The configured clock returned an invalid date.",
-        route,
-      );
-    }
-
-    const reviewerRole = this.findReviewerRole(
-      decisionId,
-      reviewerId,
+    const assignedReviewer = route.reviewers.find(
+      (reviewer) =>
+        reviewer.reviewerId === request.reviewerId
     );
 
-    if (!reviewerRole) {
-      return this.failure(
-        "Reviewer role could not be established.",
-        route,
-      );
+    if (!assignedReviewer) {
+      return {
+        success: false,
+        error: "Reviewer is not assigned to this route.",
+      };
+    }
+
+    const alreadyReviewed = route.reviews.some(
+      (review) => review.reviewerId === request.reviewerId
+    );
+
+    if (alreadyReviewed) {
+      return {
+        success: false,
+        error: "Reviewer has already submitted a review.",
+      };
+    }
+
+    if (!request.comments.trim()) {
+      return {
+        success: false,
+        error: "Review comments are required.",
+      };
+    }
+
+    if (
+      request.authorizationReference !== undefined &&
+      !request.authorizationReference.trim()
+    ) {
+      return {
+        success: false,
+        error: "Authorization reference cannot be empty.",
+      };
     }
 
     const review: AuthorizationReview = {
-      reviewerId,
-      reviewerRole,
-      decision,
-      reviewedAt: now.toISOString(),
-      authorizationReference,
-      ...(comments ? { comments } : {}),
+      reviewerId: assignedReviewer.reviewerId,
+      reviewerRole: assignedReviewer.role,
+      decision: request.decision,
+      comments: request.comments,
+      reviewedAt: this.clock().toISOString(),
+      ...(request.authorizationReference
+        ? {
+            authorizationReference:
+              request.authorizationReference,
+          }
+        : {}),
     };
 
-    const updatedReviews = [
-      ...route.reviews,
-      review,
-    ];
+    route.reviews.push(review);
 
-    const approvedCount = updatedReviews.filter(
-      (item) => item.decision === "approved",
-    ).length;
+    if (request.decision === "rejected") {
+      route.status = "rejected";
+    } else if (request.decision === "returned") {
+      route.status = "returned";
+    } else {
+      const approvalCount = route.reviews.filter(
+        (item) => item.decision === "approved"
+      ).length;
 
-    const rejected = updatedReviews.some(
-      (item) => item.decision === "rejected",
-    );
-
-    const returned = updatedReviews.some(
-      (item) => item.decision === "returned",
-    );
-
-    let status: AuthorizationRoute["status"] =
-      "awaiting_review";
-
-    if (rejected) {
-      status = "rejected";
-    } else if (returned) {
-      status = "returned";
-    } else if (
-      approvedCount >= route.requiredApprovals
-    ) {
-      status = "approved";
+      if (approvalCount >= route.requiredApprovals) {
+        route.status = "approved";
+      }
     }
 
-    const updatedRoute: AuthorizationRoute = {
-      ...route,
-      status,
-      reviews: updatedReviews,
-      outstandingReviewerIds:
-        route.assignedReviewerIds.filter(
-          (id) =>
-            !updatedReviews.some(
-              (reviewItem) =>
-                reviewItem.reviewerId === id,
-            ),
-        ),
-      updatedAt: now.toISOString(),
-    };
-
-    this.routes.set(decisionId, updatedRoute);
+    route.updatedAt = this.clock().toISOString();
 
     return {
       success: true,
-      route: this.copyRoute(updatedRoute),
-      policyResults: [],
-      errors: [],
+      data: this.copyRoute(route),
     };
   }
 
-  public getRoute(
-    decisionId: string,
-  ): AuthorizationRoute | undefined {
-    const route = this.routes.get(decisionId);
-
-    return route ? this.copyRoute(route) : undefined;
-  }
-
-  private findReviewerRole(
-    decisionId: string,
-    reviewerId: string,
-  ): ExecutiveRole | undefined {
-    const route = this.routes.get(decisionId);
+  getRoute(
+    routeId: string
+  ): AuthorizationRouterResult<AuthorizationRoute> {
+    const route = this.routes.get(routeId);
 
     if (!route) {
-      return undefined;
+      return {
+        success: false,
+        error: "Authorization route not found.",
+      };
     }
 
-    const assignedIndex =
-      route.assignedReviewerIds.indexOf(reviewerId);
-
-    if (assignedIndex < 0) {
-      return undefined;
-    }
-
-    const previousReview = route.reviews.find(
-      (review) => review.reviewerId === reviewerId,
-    );
-
-    return previousReview?.reviewerRole;
+    return {
+      success: true,
+      data: this.copyRoute(route),
+    };
   }
 
-  private copyRoute(
-    route: AuthorizationRoute,
-  ): AuthorizationRoute {
+  getRoutesForDecision(
+    decisionId: string
+  ): AuthorizationRoute[] {
+    return Array.from(this.routes.values())
+      .filter((route) => route.decisionId === decisionId)
+      .map((route) => this.copyRoute(route));
+  }
+
+  cancelRoute(
+    routeId: string
+  ): AuthorizationRouterResult<AuthorizationRoute> {
+    const route = this.routes.get(routeId);
+
+    if (!route) {
+      return {
+        success: false,
+        error: "Authorization route not found.",
+      };
+    }
+
+    if (route.status !== "pending") {
+      return {
+        success: false,
+        error: "Only pending routes can be cancelled.",
+      };
+    }
+
+    route.status = "cancelled";
+    route.updatedAt = this.clock().toISOString();
+
+    return {
+      success: true,
+      data: this.copyRoute(route),
+    };
+  }
+
+  private copyRoute(route: AuthorizationRoute): AuthorizationRoute {
     return {
       ...route,
-      reviews: route.reviews.map(
-        (review) => ({ ...review }),
-      ),
-      assignedReviewerIds: [
-        ...route.assignedReviewerIds,
-      ],
-      outstandingReviewerIds: [
-        ...route.outstandingReviewerIds,
-      ],
+      reviewers: route.reviewers.map((reviewer) => ({
+        ...reviewer,
+      })),
+      reviews: route.reviews.map((review) => ({
+        ...review,
+      })),
     };
   }
-
-  private failure(
-    message: string,
-    route?: AuthorizationRoute,
-  ): AuthorizationRouteResult {
-    return {
-      success: false,
-      ...(route ? { route: this.copyRoute(route) } : {}),
-      policyResults: [],
-      errors: [message],
-    };
-  }
-}
-
-export function createDecisionAuthorizationRouter(
-  options: AuthorizationRouterOptions = {},
-): DecisionAuthorizationRouter {
-  return new DecisionAuthorizationRouter(options);
 }
