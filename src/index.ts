@@ -1,56 +1,33 @@
 ```typescript
-import type { Server } from "node:http";
-import { closeRegisteredServices, registerServices } from "./services/register-services.js";
 import { startServer, type ServerRuntime } from "./api/server.js";
+import {
+  closeRegisteredServices,
+  registerServices,
+} from "./services/register-services.js";
 
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 let runtime: ServerRuntime | undefined;
-let servicesInitialized = false;
-let shutdownStarted = false;
+let servicesRegistered = false;
+let shutdownPromise: Promise<void> | undefined;
+let shuttingDown = false;
 
-interface ClosableRuntime {
-  close?: (callback: (error?: Error) => void) => void;
-  server?: Server;
-}
-
-function getHttpServer(value: ServerRuntime): Server | undefined {
-  const candidate = value as unknown as ClosableRuntime;
-
-  if (candidate.server) {
-    return candidate.server;
-  }
-
-  if (typeof candidate.close === "function") {
-    return value as unknown as Server;
-  }
-
-  return undefined;
-}
-
-async function closeHttpServer(): Promise<void> {
-  if (!runtime) {
-    return;
-  }
-
-  const server = getHttpServer(runtime);
-
-  if (!server) {
-    console.error(
-      "HTTP server shutdown could not be completed: no closeable server was exposed."
-    );
+async function closeHttpServer(
+  server: ServerRuntime["server"],
+): Promise<void> {
+  if (!server.listening) {
     return;
   }
 
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => {
       server.closeAllConnections();
-      reject(new Error("HTTP server shutdown timed out."));
+      resolve();
     }, SHUTDOWN_TIMEOUT_MS);
 
     timeout.unref();
 
-    server.close((error) => {
+    server.close((error?: Error) => {
       clearTimeout(timeout);
 
       if (error) {
@@ -61,69 +38,68 @@ async function closeHttpServer(): Promise<void> {
       resolve();
     });
   });
-
-  runtime = undefined;
 }
 
 async function shutdown(reason: string): Promise<void> {
-  if (shutdownStarted) {
-    return;
+  if (shutdownPromise) {
+    return shutdownPromise;
   }
 
-  shutdownStarted = true;
-  console.info(`Shutdown requested: ${reason}`);
+  shuttingDown = true;
 
-  let shutdownFailed = false;
+  shutdownPromise = (async () => {
+    console.info(`Shutdown requested: ${reason}`);
 
-  try {
-    await closeHttpServer();
-  } catch (error) {
-    shutdownFailed = true;
-    console.error("HTTP server shutdown failed:", error);
-  }
+    let shutdownFailed = false;
 
-  if (servicesInitialized) {
     try {
-      await closeRegisteredServices();
-      servicesInitialized = false;
+      if (runtime) {
+        await closeHttpServer(runtime.server);
+        runtime = undefined;
+        console.info("HTTP server stopped.");
+      }
     } catch (error) {
       shutdownFailed = true;
-      console.error("Service shutdown failed:", error);
+      console.error("HTTP server shutdown failed:", error);
     }
-  }
 
-  process.exitCode = shutdownFailed ? 1 : 0;
+    try {
+      if (servicesRegistered) {
+        await closeRegisteredServices();
+        servicesRegistered = false;
+        console.info("Application services stopped.");
+      }
+    } catch (error) {
+      shutdownFailed = true;
+      console.error("Application service shutdown failed:", error);
+    }
+
+    if (shutdownFailed) {
+      process.exitCode = 1;
+    }
+  })();
+
+  return shutdownPromise;
 }
 
-async function bootstrap(): Promise<void> {
+async function startApplication(): Promise<void> {
   try {
+    console.info("Initializing BEAST 3.0 executive services...");
+
     await registerServices();
-    servicesInitialized = true;
+    servicesRegistered = true;
+
+    console.info("Required services initialized.");
+    console.info("Starting HTTP server...");
 
     runtime = await startServer();
 
-    console.info("BEAST 3.0 Executive Vice President service started.");
+    console.info("BEAST 3.0 Autonomous Vice President started.");
   } catch (error) {
     console.error("Application startup failed:", error);
 
-    if (runtime) {
-      try {
-        await closeHttpServer();
-      } catch (shutdownError) {
-        console.error("HTTP cleanup after startup failure failed:", shutdownError);
-      }
-    }
-
-    if (servicesInitialized) {
-      try {
-        await closeRegisteredServices();
-        servicesInitialized = false;
-      } catch (shutdownError) {
-        console.error("Service cleanup after startup failure failed:", shutdownError);
-      }
-    }
-
     process.exitCode = 1;
+    await shutdown("startup failure");
   }
 }
 
@@ -137,13 +113,17 @@ process.once("SIGTERM", () => {
 
 process.on("unhandledRejection", (reason) => {
   console.error("Unhandled promise rejection:", reason);
+  process.exitCode = 1;
   void shutdown("unhandled promise rejection");
 });
 
 process.on("uncaughtException", (error) => {
   console.error("Uncaught exception:", error);
+  process.exitCode = 1;
   void shutdown("uncaught exception");
 });
 
-void bootstrap();
+if (!shuttingDown) {
+  void startApplication();
+}
 ```
