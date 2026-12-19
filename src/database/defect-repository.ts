@@ -1,253 +1,193 @@
 
-import { Pool, type QueryResultRow } from "pg";
+import { Pool, QueryResultRow } from "pg";
 
-import type { DatabaseConfig } from "./database-config";
-import type { DefectRecord } from "../validation/defect-types";
+import {
+  DefectRecord,
+  DefectSeverity,
+  DefectStatus,
+} from "../validation/defect-types";
 
-interface DefectRow extends QueryResultRow {
+export interface DefectRepositoryOptions {
+  pool: Pool;
+}
+
+interface DefectDatabaseRow extends QueryResultRow {
   id: string;
   title: string;
   description: string;
-  severity: DefectRecord["severity"];
-  status: DefectRecord["status"];
+  severity: DefectSeverity;
+  status: DefectStatus;
   created_at: Date | string;
   evidence: unknown;
-  remediation: unknown;
-  verification: unknown;
+  remediation: unknown | null;
+  verification: unknown | null;
 }
 
-export interface DefectListOptions {
-  limit?: number;
-  offset?: number;
-}
-
-function parseJsonValue<T>(value: unknown, fallback: T): T {
-  if (value === null || value === undefined) {
-    return fallback;
-  }
-
-  if (typeof value === "string") {
-    try {
-      return JSON.parse(value) as T;
-    } catch {
-      throw new Error("A database JSON field contains invalid JSON.");
-    }
-  }
-
-  return value as T;
-}
-
-function mapDefectRow(row: DefectRow): DefectRecord {
-  const createdAt =
-    row.created_at instanceof Date
-      ? row.created_at.toISOString()
-      : new Date(row.created_at).toISOString();
-
-  const record: DefectRecord = {
-    id: row.id,
-    title: row.title,
-    description: row.description,
-    severity: row.severity,
-    status: row.status,
-    createdAt,
-    evidence: parseJsonValue(row.evidence, []),
-  };
-
-  if (row.remediation !== null && row.remediation !== undefined) {
-    record.remediation = parseJsonValue(row.remediation, undefined);
-  }
-
-  if (row.verification !== null && row.verification !== undefined) {
-    record.verification = parseJsonValue(row.verification, undefined);
-  }
-
-  return record;
-}
-
-/**
- * Creates a PostgreSQL connection pool using the application's
- * validated database configuration.
- */
-export function createDefectDatabasePool(
-  config: DatabaseConfig,
-): Pool {
-  return new Pool({
-    host: config.host,
-    port: config.port,
-    database: config.database,
-    user: config.username,
-    password: config.password,
-    ssl: config.ssl,
-    connectionTimeoutMillis: config.connectionTimeoutMillis,
-    max: config.maxConnections,
-  });
-}
-
-/**
- * Provides persistent storage for BEAST 3.0 defect records.
- *
- * The database schema is established by:
- * database/migrations/001_create_defect_records.sql
- */
 export class DefectRepository {
-  constructor(private readonly pool: Pool) {}
+  private readonly pool: Pool;
 
-  /**
-   * Save a new defect record.
-   * Returns the saved record.
-   */
+  constructor(options: DefectRepositoryOptions) {
+    this.pool = options.pool;
+  }
+
   async create(record: DefectRecord): Promise<DefectRecord> {
-    const result = await this.pool.query<DefectRow>(
-      `
-        INSERT INTO defect_records (
-          id,
-          title,
-          description,
-          severity,
-          status,
-          created_at,
-          evidence,
-          remediation,
-          verification
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        RETURNING *
-      `,
-      [
-        record.id,
-        record.title,
-        record.description,
-        record.severity,
-        record.status,
-        record.createdAt,
-        JSON.stringify(record.evidence),
-        record.remediation === undefined
-          ? null
-          : JSON.stringify(record.remediation),
-        record.verification === undefined
-          ? null
-          : JSON.stringify(record.verification),
-      ],
+    const query = `
+      INSERT INTO defect_records (
+        id,
+        title,
+        description,
+        severity,
+        status,
+        created_at,
+        evidence,
+        remediation,
+        verification
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      RETURNING *
+    `;
+
+    const values = [
+      record.id,
+      record.title,
+      record.description,
+      record.severity,
+      record.status,
+      record.createdAt,
+      JSON.stringify(record.evidence),
+      record.remediation
+        ? JSON.stringify(record.remediation)
+        : null,
+      record.verification
+        ? JSON.stringify(record.verification)
+        : null,
+    ];
+
+    const result = await this.pool.query<DefectDatabaseRow>(
+      query,
+      values
     );
 
-    return mapDefectRow(result.rows[0]);
+    return this.mapRow(result.rows[0]);
   }
 
-  /**
-   * Retrieve one defect by its unique identifier.
-   * Returns null when no matching record exists.
-   */
   async getById(id: string): Promise<DefectRecord | null> {
-    const result = await this.pool.query<DefectRow>(
-      `
-        SELECT *
-        FROM defect_records
-        WHERE id = $1
-        LIMIT 1
-      `,
-      [id],
+    const result = await this.pool.query<DefectDatabaseRow>(
+      "SELECT * FROM defect_records WHERE id = $1",
+      [id]
     );
 
-    return result.rows.length > 0
-      ? mapDefectRow(result.rows[0])
-      : null;
+    if (result.rows.length === 0) {
+      return null;
+    }
+
+    return this.mapRow(result.rows[0]);
   }
 
-  /**
-   * Retrieve defect records in newest-first order.
-   */
-  async list(
-    options: DefectListOptions = {},
-  ): Promise<DefectRecord[]> {
-    const limit = options.limit ?? 100;
-    const offset = options.offset ?? 0;
-
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
-      throw new Error("Limit must be an integer between 1 and 1000.");
-    }
-
-    if (!Number.isInteger(offset) || offset < 0) {
-      throw new Error("Offset must be a non-negative integer.");
-    }
-
-    const result = await this.pool.query<DefectRow>(
-      `
-        SELECT *
-        FROM defect_records
-        ORDER BY created_at DESC, id ASC
-        LIMIT $1 OFFSET $2
-      `,
-      [limit, offset],
+  async list(): Promise<DefectRecord[]> {
+    const result = await this.pool.query<DefectDatabaseRow>(
+      `SELECT * FROM defect_records ORDER BY created_at DESC`
     );
 
-    return result.rows.map(mapDefectRow);
+    return result.rows.map((row) => this.mapRow(row));
   }
 
-  /**
-   * Replace the stored values for an existing defect.
-   * Returns null when the record does not exist.
-   */
   async update(
-    record: DefectRecord,
+    id: string,
+    changes: Partial<Omit<DefectRecord, "id">>
   ): Promise<DefectRecord | null> {
-    const result = await this.pool.query<DefectRow>(
-      `
-        UPDATE defect_records
-        SET
-          title = $2,
-          description = $3,
-          severity = $4,
-          status = $5,
-          created_at = $6,
-          evidence = $7,
-          remediation = $8,
-          verification = $9
-        WHERE id = $1
-        RETURNING *
-      `,
-      [
-        record.id,
-        record.title,
-        record.description,
-        record.severity,
-        record.status,
-        record.createdAt,
-        JSON.stringify(record.evidence),
-        record.remediation === undefined
-          ? null
-          : JSON.stringify(record.remediation),
-        record.verification === undefined
-          ? null
-          : JSON.stringify(record.verification),
-      ],
+    const existing = await this.getById(id);
+
+    if (!existing) {
+      return null;
+    }
+
+    const updated: DefectRecord = {
+      ...existing,
+      ...changes,
+      id: existing.id,
+    };
+
+    const query = `
+      UPDATE defect_records
+      SET
+        title = $2,
+        description = $3,
+        severity = $4,
+        status = $5,
+        evidence = $6,
+        remediation = $7,
+        verification = $8
+      WHERE id = $1
+      RETURNING *
+    `;
+
+    const values = [
+      id,
+      updated.title,
+      updated.description,
+      updated.severity,
+      updated.status,
+      JSON.stringify(updated.evidence),
+      updated.remediation
+        ? JSON.stringify(updated.remediation)
+        : null,
+      updated.verification
+        ? JSON.stringify(updated.verification)
+        : null,
+    ];
+
+    const result = await this.pool.query<DefectDatabaseRow>(
+      query,
+      values
     );
 
     return result.rows.length > 0
-      ? mapDefectRow(result.rows[0])
+      ? this.mapRow(result.rows[0])
       : null;
   }
 
-  /**
-   * Remove a defect record by identifier.
-   * Returns true if a record was deleted.
-   */
   async remove(id: string): Promise<boolean> {
     const result = await this.pool.query(
-      `
-        DELETE FROM defect_records
-        WHERE id = $1
-      `,
-      [id],
+      "DELETE FROM defect_records WHERE id = $1",
+      [id]
     );
 
-    return (result.rowCount ?? 0) > 0;
+    return result.rowCount !== null && result.rowCount > 0;
   }
 
-  /**
-   * Release the PostgreSQL connection pool.
-   * Call this during application shutdown.
-   */
-  async close(): Promise<void> {
-    await this.pool.end();
+  async count(): Promise<number> {
+    const result = await this.pool.query<{ count: string }>(
+      "SELECT COUNT(*) AS count FROM defect_records"
+    );
+
+    return Number(result.rows[0].count);
+  }
+
+  private mapRow(row: DefectDatabaseRow): DefectRecord {
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      severity: row.severity,
+      status: row.status,
+      createdAt:
+        row.created_at instanceof Date
+          ? row.created_at.toISOString()
+          : new Date(row.created_at).toISOString(),
+      evidence: row.evidence as DefectRecord["evidence"],
+      ...(row.remediation !== null
+        ? {
+            remediation:
+              row.remediation as DefectRecord["remediation"],
+          }
+        : {}),
+      ...(row.verification !== null
+        ? {
+            verification:
+              row.verification as DefectRecord["verification"],
+          }
+        : {}),
+    };
   }
 }
