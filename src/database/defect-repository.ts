@@ -1,193 +1,317 @@
-
-import { Pool, QueryResultRow } from "pg";
+```typescript
+import type { QueryResultRow } from "pg";
 
 import {
-  DefectRecord,
-  DefectSeverity,
-  DefectStatus,
-} from "../validation/defect-types";
+  type DatabaseConnection,
+} from "./connection.js";
 
-export interface DefectRepositoryOptions {
-  pool: Pool;
-}
+import type {
+  DefectEvidence,
+  DefectRecord,
+  DefectRemediation,
+  DefectVerification,
+} from "../validation/defect-types.js";
 
 interface DefectDatabaseRow extends QueryResultRow {
-  id: string;
+  defect_id: string;
   title: string;
   description: string;
-  severity: DefectSeverity;
-  status: DefectStatus;
+  discovered_at: Date | string;
+  repository: string;
+  commit_reference: string | null;
+  affected_component: string;
+  affected_file: string | null;
+  severity: DefectRecord["severity"];
+  status: DefectRecord["status"];
+  expected_behavior: string;
+  observed_behavior: string;
+  evidence: DefectEvidence[];
+  remediation: DefectRemediation | null;
+  verification: DefectVerification;
+  reviewer: string | null;
+  closed_at: Date | string | null;
   created_at: Date | string;
-  evidence: unknown;
-  remediation: unknown | null;
-  verification: unknown | null;
+  updated_at: Date | string;
+}
+
+export interface DefectRepositoryOptions {
+  database: DatabaseConnection;
 }
 
 export class DefectRepository {
-  private readonly pool: Pool;
+  private readonly database: DatabaseConnection;
 
   constructor(options: DefectRepositoryOptions) {
-    this.pool = options.pool;
+    if (!options?.database) {
+      throw new Error(
+        "DefectRepository requires a shared DatabaseConnection.",
+      );
+    }
+
+    this.database = options.database;
   }
 
   async create(record: DefectRecord): Promise<DefectRecord> {
-    const query = `
-      INSERT INTO defect_records (
-        id,
-        title,
-        description,
-        severity,
-        status,
-        created_at,
-        evidence,
-        remediation,
-        verification
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      RETURNING *
-    `;
-
-    const values = [
-      record.id,
-      record.title,
-      record.description,
-      record.severity,
-      record.status,
-      record.createdAt,
-      JSON.stringify(record.evidence),
-      record.remediation
-        ? JSON.stringify(record.remediation)
-        : null,
-      record.verification
-        ? JSON.stringify(record.verification)
-        : null,
-    ];
-
-    const result = await this.pool.query<DefectDatabaseRow>(
-      query,
-      values
+    const result = await this.database.query<DefectDatabaseRow>(
+      `
+        INSERT INTO defect_records (
+          defect_id,
+          title,
+          description,
+          discovered_at,
+          repository,
+          commit_reference,
+          affected_component,
+          affected_file,
+          severity,
+          status,
+          expected_behavior,
+          observed_behavior,
+          evidence,
+          remediation,
+          verification,
+          reviewer,
+          closed_at,
+          created_at,
+          updated_at
+        )
+        VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+          $11, $12, $13, $14, $15, $16, $17, $18, $19
+        )
+        RETURNING *;
+      `,
+      [
+        record.defectId,
+        record.title,
+        record.description,
+        record.discoveredAt,
+        record.repository,
+        record.commitReference ?? null,
+        record.affectedComponent,
+        record.affectedFile ?? null,
+        record.severity,
+        record.status,
+        record.expectedBehavior,
+        record.observedBehavior,
+        JSON.stringify(record.evidence),
+        record.remediation
+          ? JSON.stringify(record.remediation)
+          : null,
+        JSON.stringify(record.verification),
+        record.reviewer ?? null,
+        record.closedAt ?? null,
+        record.createdAt,
+        record.updatedAt,
+      ],
     );
 
-    return this.mapRow(result.rows[0]);
-  }
+    const row = result.rows[0];
 
-  async getById(id: string): Promise<DefectRecord | null> {
-    const result = await this.pool.query<DefectDatabaseRow>(
-      "SELECT * FROM defect_records WHERE id = $1",
-      [id]
-    );
-
-    if (result.rows.length === 0) {
-      return null;
+    if (!row) {
+      throw new Error("Defect creation returned no database record.");
     }
 
-    return this.mapRow(result.rows[0]);
+    return this.mapRow(row);
+  }
+
+  async getById(defectId: string): Promise<DefectRecord | null> {
+    const result = await this.database.query<DefectDatabaseRow>(
+      `
+        SELECT *
+        FROM defect_records
+        WHERE defect_id = $1;
+      `,
+      [defectId],
+    );
+
+    const row = result.rows[0];
+
+    return row ? this.mapRow(row) : null;
   }
 
   async list(): Promise<DefectRecord[]> {
-    const result = await this.pool.query<DefectDatabaseRow>(
-      `SELECT * FROM defect_records ORDER BY created_at DESC`
+    const result = await this.database.query<DefectDatabaseRow>(
+      `
+        SELECT *
+        FROM defect_records
+        ORDER BY
+          CASE severity
+            WHEN 'critical' THEN 1
+            WHEN 'high' THEN 2
+            WHEN 'moderate' THEN 3
+            WHEN 'low' THEN 4
+          END,
+          discovered_at DESC;
+      `,
     );
 
     return result.rows.map((row) => this.mapRow(row));
   }
 
   async update(
-    id: string,
-    changes: Partial<Omit<DefectRecord, "id">>
+    defectId: string,
+    changes: Partial<Omit<DefectRecord, "defectId">>,
   ): Promise<DefectRecord | null> {
-    const existing = await this.getById(id);
+    return this.database.transaction(async (client) => {
+      const existingResult = await client.query<DefectDatabaseRow>(
+        `
+          SELECT *
+          FROM defect_records
+          WHERE defect_id = $1
+          FOR UPDATE;
+        `,
+        [defectId],
+      );
 
-    if (!existing) {
-      return null;
-    }
+      const existingRow = existingResult.rows[0];
 
-    const updated: DefectRecord = {
-      ...existing,
-      ...changes,
-      id: existing.id,
-    };
+      if (!existingRow) {
+        return null;
+      }
 
-    const query = `
-      UPDATE defect_records
-      SET
-        title = $2,
-        description = $3,
-        severity = $4,
-        status = $5,
-        evidence = $6,
-        remediation = $7,
-        verification = $8
-      WHERE id = $1
-      RETURNING *
-    `;
+      const existing = this.mapRow(existingRow);
 
-    const values = [
-      id,
-      updated.title,
-      updated.description,
-      updated.severity,
-      updated.status,
-      JSON.stringify(updated.evidence),
-      updated.remediation
-        ? JSON.stringify(updated.remediation)
-        : null,
-      updated.verification
-        ? JSON.stringify(updated.verification)
-        : null,
-    ];
+      const updated: DefectRecord = {
+        ...existing,
+        ...changes,
+        defectId,
+        updatedAt: new Date().toISOString(),
+      };
 
-    const result = await this.pool.query<DefectDatabaseRow>(
-      query,
-      values
-    );
+      const result = await client.query<DefectDatabaseRow>(
+        `
+          UPDATE defect_records
+          SET
+            title = $2,
+            description = $3,
+            discovered_at = $4,
+            repository = $5,
+            commit_reference = $6,
+            affected_component = $7,
+            affected_file = $8,
+            severity = $9,
+            status = $10,
+            expected_behavior = $11,
+            observed_behavior = $12,
+            evidence = $13,
+            remediation = $14,
+            verification = $15,
+            reviewer = $16,
+            closed_at = $17
+          WHERE defect_id = $1
+          RETURNING *;
+        `,
+        [
+          defectId,
+          updated.title,
+          updated.description,
+          updated.discoveredAt,
+          updated.repository,
+          updated.commitReference ?? null,
+          updated.affectedComponent,
+          updated.affectedFile ?? null,
+          updated.severity,
+          updated.status,
+          updated.expectedBehavior,
+          updated.observedBehavior,
+          JSON.stringify(updated.evidence),
+          updated.remediation
+            ? JSON.stringify(updated.remediation)
+            : null,
+          JSON.stringify(updated.verification),
+          updated.reviewer ?? null,
+          updated.closedAt ?? null,
+        ],
+      );
 
-    return result.rows.length > 0
-      ? this.mapRow(result.rows[0])
-      : null;
+      const row = result.rows[0];
+
+      if (!row) {
+        throw new Error("Defect update returned no database record.");
+      }
+
+      return this.mapRow(row);
+    });
   }
 
-  async remove(id: string): Promise<boolean> {
-    const result = await this.pool.query(
-      "DELETE FROM defect_records WHERE id = $1",
-      [id]
+  async remove(defectId: string): Promise<boolean> {
+    const result = await this.database.query(
+      `
+        DELETE FROM defect_records
+        WHERE defect_id = $1;
+      `,
+      [defectId],
     );
 
-    return result.rowCount !== null && result.rowCount > 0;
+    return (result.rowCount ?? 0) > 0;
   }
 
   async count(): Promise<number> {
-    const result = await this.pool.query<{ count: string }>(
-      "SELECT COUNT(*) AS count FROM defect_records"
+    const result = await this.database.query<{ count: string }>(
+      `
+        SELECT COUNT(*)::text AS count
+        FROM defect_records;
+      `,
     );
 
-    return Number(result.rows[0].count);
+    const row = result.rows[0];
+
+    if (!row) {
+      throw new Error("Defect count query returned no result.");
+    }
+
+    const count = Number(row.count);
+
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Database returned an invalid defect count.");
+    }
+
+    return count;
   }
 
   private mapRow(row: DefectDatabaseRow): DefectRecord {
     return {
-      id: row.id,
+      defectId: row.defect_id,
       title: row.title,
       description: row.description,
+      discoveredAt: this.toISOString(row.discovered_at),
+      repository: row.repository,
+      ...(row.commit_reference !== null
+        ? { commitReference: row.commit_reference }
+        : {}),
+      affectedComponent: row.affected_component,
+      ...(row.affected_file !== null
+        ? { affectedFile: row.affected_file }
+        : {}),
       severity: row.severity,
       status: row.status,
-      createdAt:
-        row.created_at instanceof Date
-          ? row.created_at.toISOString()
-          : new Date(row.created_at).toISOString(),
-      evidence: row.evidence as DefectRecord["evidence"],
+      expectedBehavior: row.expected_behavior,
+      observedBehavior: row.observed_behavior,
+      evidence: row.evidence,
       ...(row.remediation !== null
-        ? {
-            remediation:
-              row.remediation as DefectRecord["remediation"],
-          }
+        ? { remediation: row.remediation }
         : {}),
-      ...(row.verification !== null
-        ? {
-            verification:
-              row.verification as DefectRecord["verification"],
-          }
+      verification: row.verification,
+      ...(row.reviewer !== null
+        ? { reviewer: row.reviewer }
         : {}),
+      ...(row.closed_at !== null
+        ? { closedAt: this.toISOString(row.closed_at) }
+        : {}),
+      createdAt: this.toISOString(row.created_at),
+      updatedAt: this.toISOString(row.updated_at),
     };
   }
+
+  private toISOString(value: Date | string): string {
+    const date = value instanceof Date ? value : new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      throw new Error("Database returned an invalid timestamp.");
+    }
+
+    return date.toISOString();
+  }
 }
+```
