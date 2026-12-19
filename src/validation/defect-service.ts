@@ -1,11 +1,11 @@
 ```typescript
-import {
+import type {
   DefectRecord,
   DefectValidationResult,
-} from "./defect-types";
+} from "./defect-types.js";
 
-import { validateDefectRecord } from "./defect-validator";
-import { DefectRepository } from "../database/defect-repository";
+import { validateDefectRecord } from "./defect-validator.js";
+import type { DefectRepository } from "../database/defect-repository.js";
 
 export class DefectServiceError extends Error {
   constructor(
@@ -38,11 +38,11 @@ export class DefectService {
   async create(record: DefectRecord): Promise<DefectRecord> {
     this.validateOrThrow(record);
 
-    const existing = await this.repository.getById(record.id);
+    const existing = await this.repository.getById(record.defectId);
 
     if (existing) {
       throw new DefectServiceError(
-        `Defect record ${record.id} already exists.`,
+        `Defect record ${record.defectId} already exists.`,
         "DEFECT_ALREADY_EXISTS",
       );
     }
@@ -52,7 +52,7 @@ export class DefectService {
     } catch (error) {
       if (this.isDuplicateError(error)) {
         throw new DefectServiceError(
-          `Defect record ${record.id} already exists.`,
+          `Defect record ${record.defectId} already exists.`,
           "DEFECT_ALREADY_EXISTS",
         );
       }
@@ -61,9 +61,10 @@ export class DefectService {
     }
   }
 
-  async getById(id: string): Promise<DefectRecord | null> {
-    this.validateId(id);
-    return this.repository.getById(id);
+  async getById(defectId: string): Promise<DefectRecord | null> {
+    this.validateId(defectId);
+
+    return this.repository.getById(defectId);
   }
 
   async list(): Promise<DefectRecord[]> {
@@ -71,19 +72,23 @@ export class DefectService {
   }
 
   async update(
-    id: string,
-    changes: Partial<Omit<DefectRecord, "id">>,
+    defectId: string,
+    changes: Partial<Omit<DefectRecord, "defectId">>,
   ): Promise<DefectRecord | null> {
-    this.validateId(id);
+    this.validateId(defectId);
 
-    if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+    if (
+      !changes ||
+      typeof changes !== "object" ||
+      Array.isArray(changes)
+    ) {
       throw new DefectServiceError(
         "Valid defect update data is required.",
         "INVALID_DEFECT_UPDATE",
       );
     }
 
-    const existing = await this.repository.getById(id);
+    const existing = await this.repository.getById(defectId);
 
     if (!existing) {
       return null;
@@ -92,17 +97,19 @@ export class DefectService {
     const updated: DefectRecord = {
       ...existing,
       ...changes,
-      id: existing.id,
+      defectId: existing.defectId,
+      updatedAt: new Date().toISOString(),
     };
 
     this.validateOrThrow(updated);
 
-    return this.repository.update(id, changes);
+    return this.repository.update(defectId, changes);
   }
 
-  async remove(id: string): Promise<boolean> {
-    this.validateId(id);
-    return this.repository.remove(id);
+  async remove(defectId: string): Promise<boolean> {
+    this.validateId(defectId);
+
+    return this.repository.remove(defectId);
   }
 
   async count(): Promise<number> {
@@ -113,12 +120,12 @@ export class DefectService {
     return validateDefectRecord(record);
   }
 
-  private validateOrThrow(record: DefectRecord): void {
+  validateOrThrow(record: DefectRecord): void {
     const result = this.validate(record);
 
     if (!result.valid) {
       const messages = result.issues
-        .map((issue) => issue.message)
+        .map((issue) => `${issue.field}: ${issue.message}`)
         .join("; ");
 
       throw new DefectServiceError(
@@ -128,8 +135,11 @@ export class DefectService {
     }
   }
 
-  private validateId(id: string): void {
-    if (typeof id !== "string" || id.trim().length === 0) {
+  private validateId(defectId: string): void {
+    if (
+      typeof defectId !== "string" ||
+      defectId.trim().length === 0
+    ) {
       throw new DefectServiceError(
         "A valid defect record identifier is required.",
         "INVALID_DEFECT_ID",
@@ -143,7 +153,9 @@ export class DefectService {
       error !== null &&
       "code" in error
     ) {
-      return (error as { code?: string }).code === "23505";
+      return (
+        (error as { code?: string }).code === "23505"
+      );
     }
 
     return false;
