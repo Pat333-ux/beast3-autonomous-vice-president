@@ -1,37 +1,34 @@
 ```typescript
-import express, {
-  type Express,
-  type Request,
-  type Response,
-  type NextFunction,
-} from "express";
-
+import { createServer, type Server } from "node:http";
+import express, { type Express } from "express";
 import helmet from "helmet";
-import cors from "cors";
 import pinoHttp from "pino-http";
 
-import { logger } from "../operations/logger.js";
+import type { RegisteredServices } from "../services/register-services.js";
 
 export interface ServerConfiguration {
-  host: string;
   port: number;
+  host: string;
   environment: string;
   corsOrigins: string[];
 }
 
 export interface ServerRuntime {
   app: Express;
-  server: import("node:http").Server;
-  host: string;
-  port: number;
+  server: Server;
+  configuration: ServerConfiguration;
 }
 
-function loadConfiguration(): ServerConfiguration {
-  const port = Number(process.env.PORT ?? 3000);
+function loadServerConfiguration(): ServerConfiguration {
+  const rawPort = process.env.PORT ?? "3000";
+  const port = Number(rawPort);
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("PORT must be a valid TCP port.");
+    throw new Error("PORT must be an integer between 1 and 65535.");
   }
+
+  const host = process.env.HOST?.trim() || "0.0.0.0";
+  const environment = process.env.NODE_ENV?.trim() || "development";
 
   const corsOrigins = (process.env.CORS_ORIGINS ?? "")
     .split(",")
@@ -39,146 +36,149 @@ function loadConfiguration(): ServerConfiguration {
     .filter(Boolean);
 
   return {
-    host: process.env.HOST ?? "0.0.0.0",
     port,
-    environment: process.env.NODE_ENV ?? "development",
+    host,
+    environment,
     corsOrigins,
   };
 }
 
-export function createApp(): Express {
-  const configuration = loadConfiguration();
+function applyCorsPolicy(
+  app: Express,
+  allowedOrigins: string[],
+): void {
+  const allowedOriginSet = new Set(allowedOrigins);
+
+  app.use((request, response, next) => {
+    const origin = request.headers.origin;
+
+    if (origin && allowedOriginSet.has(origin)) {
+      response.setHeader("Access-Control-Allow-Origin", origin);
+      response.setHeader("Vary", "Origin");
+      response.setHeader(
+        "Access-Control-Allow-Methods",
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      );
+      response.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-Request-ID",
+      );
+    }
+
+    if (request.method === "OPTIONS") {
+      if (origin && !allowedOriginSet.has(origin)) {
+        response.status(403).json({
+          status: "forbidden",
+          message: "Origin is not permitted.",
+        });
+        return;
+      }
+
+      response.status(204).end();
+      return;
+    }
+
+    next();
+  });
+}
+
+export function createApp(
+  services?: RegisteredServices,
+  configuration: ServerConfiguration = loadServerConfiguration(),
+): Express {
   const app = express();
 
   app.disable("x-powered-by");
 
   app.use(helmet());
+  applyCorsPolicy(app, configuration.corsOrigins);
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-
-        if (
-          configuration.corsOrigins.length === 0 &&
-          configuration.environment !== "production"
-        ) {
-          callback(null, true);
-          return;
-        }
-
-        if (configuration.corsOrigins.includes(origin)) {
-          callback(null, true);
-          return;
-        }
-
-        callback(new Error("Origin is not allowed by CORS."));
-      },
-      credentials: true,
-    }),
-  );
-
-  app.use(
-    express.json({
-      limit: "1mb",
-      strict: true,
-    }),
-  );
-
+  app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "1mb" }));
+  app.use(pinoHttp());
 
-  app.use(
-    pinoHttp({
-      logger,
-      redact: [
-        "req.headers.authorization",
-        "req.headers.cookie",
-        "req.body.password",
-        "req.body.token",
-      ],
-    }),
-  );
-
-  app.get("/health", (_req: Request, res: Response) => {
-    res.status(200).json({
-      status: "ok",
+  app.get("/health", (_request, response) => {
+    response.status(200).json({
+      status: "healthy",
       service: "beast3-autonomous-vice-president",
+      environment: configuration.environment,
       timestamp: new Date().toISOString(),
     });
   });
 
-  app.get("/ready", (_req: Request, res: Response) => {
-    res.status(503).json({
-      status: "not_ready",
-      message: "Application services have not completed readiness checks.",
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  app.use(
-    (
-      error: unknown,
-      _req: Request,
-      res: Response,
-      _next: NextFunction,
-    ) => {
-      logger.error(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : "Unknown request error",
-        },
-        "HTTP request failed",
-      );
-
-      if (res.headersSent) {
-        return;
-      }
-
-      res.status(500).json({
-        error: "INTERNAL_SERVER_ERROR",
-        message: "The request could not be completed.",
+  app.get("/ready", async (_request, response) => {
+    if (!services) {
+      response.status(503).json({
+        status: "not_ready",
+        reason: "Required application services are not registered.",
       });
-    },
-  );
+      return;
+    }
+
+    try {
+      await services.database.healthCheck();
+
+      response.status(200).json({
+        status: "ready",
+        checks: {
+          database: "available",
+          executiveServices: "registered",
+        },
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      response.status(503).json({
+        status: "not_ready",
+        checks: {
+          database: "unavailable",
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
+
+  app.use((_request, response) => {
+    response.status(404).json({
+      status: "not_found",
+      message: "The requested API route does not exist.",
+    });
+  });
 
   return app;
 }
 
-export async function startServer(): Promise<ServerRuntime> {
-  const configuration = loadConfiguration();
-  const app = createApp();
+export async function startServer(
+  services?: RegisteredServices,
+): Promise<ServerRuntime> {
+  const configuration = loadServerConfiguration();
+  const app = createApp(services, configuration);
+  const server = createServer(app);
 
-  const server = await new Promise<import("node:http").Server>(
-    (resolve, reject) => {
-      const instance = app.listen(
-        configuration.port,
-        configuration.host,
-        () => resolve(instance),
-      );
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error): void => {
+      server.off("listening", onListening);
+      reject(error);
+    };
 
-      instance.once("error", reject);
-    },
-  );
+    const onListening = (): void => {
+      server.off("error", onError);
+      resolve();
+    };
 
-  logger.info(
-    {
-      host: configuration.host,
-      port: configuration.port,
-      environment: configuration.environment,
-    },
-    "BEAST 3.0 Autonomous Vice President API started",
+    server.once("error", onError);
+    server.once("listening", onListening);
+
+    server.listen(configuration.port, configuration.host);
+  });
+
+  console.info(
+    `BEAST 3.0 API listening on ${configuration.host}:${configuration.port}`,
   );
 
   return {
     app,
     server,
-    host: configuration.host,
-    port: configuration.port,
+    configuration,
   };
 }
 ```
