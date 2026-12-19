@@ -3,12 +3,13 @@ import { startServer, type ServerRuntime } from "./api/server.js";
 import {
   closeRegisteredServices,
   registerServices,
+  type RegisteredServices,
 } from "./services/register-services.js";
 
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 let runtime: ServerRuntime | undefined;
-let servicesRegistered = false;
+let services: RegisteredServices | undefined;
 let shutdownPromise: Promise<void> | undefined;
 let shuttingDown = false;
 
@@ -52,26 +53,26 @@ async function shutdown(reason: string): Promise<void> {
 
     let shutdownFailed = false;
 
-    try {
-      if (runtime) {
+    if (runtime) {
+      try {
         await closeHttpServer(runtime.server);
         runtime = undefined;
         console.info("HTTP server stopped.");
+      } catch (error) {
+        shutdownFailed = true;
+        console.error("HTTP server shutdown failed:", error);
       }
-    } catch (error) {
-      shutdownFailed = true;
-      console.error("HTTP server shutdown failed:", error);
     }
 
-    try {
-      if (servicesRegistered) {
+    if (services) {
+      try {
         await closeRegisteredServices();
-        servicesRegistered = false;
+        services = undefined;
         console.info("Application services stopped.");
+      } catch (error) {
+        shutdownFailed = true;
+        console.error("Application service shutdown failed:", error);
       }
-    } catch (error) {
-      shutdownFailed = true;
-      console.error("Application service shutdown failed:", error);
     }
 
     if (shutdownFailed) {
@@ -86,13 +87,12 @@ async function startApplication(): Promise<void> {
   try {
     console.info("Initializing BEAST 3.0 executive services...");
 
-    await registerServices();
-    servicesRegistered = true;
+    services = await registerServices();
 
-    console.info("Required services initialized.");
-    console.info("Starting HTTP server...");
+    console.info("Executive services initialized.");
+    console.info("Starting HTTP server with registered services...");
 
-    runtime = await startServer();
+    runtime = await startServer(services);
 
     console.info("BEAST 3.0 Autonomous Vice President started.");
   } catch (error) {
