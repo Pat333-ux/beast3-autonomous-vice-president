@@ -1,4 +1,4 @@
-
+```typescript
 import {
   DefectRecord,
   DefectValidationResult,
@@ -10,7 +10,7 @@ import { DefectRepository } from "../database/defect-repository";
 export class DefectServiceError extends Error {
   constructor(
     message: string,
-    public readonly code: string
+    public readonly code: string,
   ) {
     super(message);
     this.name = "DefectServiceError";
@@ -25,6 +25,13 @@ export class DefectService {
   private readonly repository: DefectRepository;
 
   constructor(options: DefectServiceOptions) {
+    if (!options?.repository) {
+      throw new DefectServiceError(
+        "A defect repository is required.",
+        "DEFECT_REPOSITORY_REQUIRED",
+      );
+    }
+
     this.repository = options.repository;
   }
 
@@ -36,16 +43,26 @@ export class DefectService {
     if (existing) {
       throw new DefectServiceError(
         `Defect record ${record.id} already exists.`,
-        "DEFECT_ALREADY_EXISTS"
+        "DEFECT_ALREADY_EXISTS",
       );
     }
 
-    return this.repository.create(record);
+    try {
+      return await this.repository.create(record);
+    } catch (error) {
+      if (this.isDuplicateError(error)) {
+        throw new DefectServiceError(
+          `Defect record ${record.id} already exists.`,
+          "DEFECT_ALREADY_EXISTS",
+        );
+      }
+
+      throw error;
+    }
   }
 
   async getById(id: string): Promise<DefectRecord | null> {
     this.validateId(id);
-
     return this.repository.getById(id);
   }
 
@@ -55,9 +72,16 @@ export class DefectService {
 
   async update(
     id: string,
-    changes: Partial<Omit<DefectRecord, "id">>
+    changes: Partial<Omit<DefectRecord, "id">>,
   ): Promise<DefectRecord | null> {
     this.validateId(id);
+
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+      throw new DefectServiceError(
+        "Valid defect update data is required.",
+        "INVALID_DEFECT_UPDATE",
+      );
+    }
 
     const existing = await this.repository.getById(id);
 
@@ -78,7 +102,6 @@ export class DefectService {
 
   async remove(id: string): Promise<boolean> {
     this.validateId(id);
-
     return this.repository.remove(id);
   }
 
@@ -94,13 +117,13 @@ export class DefectService {
     const result = this.validate(record);
 
     if (!result.valid) {
+      const messages = result.issues
+        .map((issue) => issue.message)
+        .join("; ");
+
       throw new DefectServiceError(
-        `Defect record validation failed: ${
-          result.issues
-            .map((issue) => issue.message)
-            .join("; ")
-        }`,
-        "DEFECT_VALIDATION_FAILED"
+        `Defect record validation failed: ${messages}`,
+        "DEFECT_VALIDATION_FAILED",
       );
     }
   }
@@ -109,8 +132,21 @@ export class DefectService {
     if (typeof id !== "string" || id.trim().length === 0) {
       throw new DefectServiceError(
         "A valid defect record identifier is required.",
-        "INVALID_DEFECT_ID"
+        "INVALID_DEFECT_ID",
       );
     }
   }
+
+  private isDuplicateError(error: unknown): boolean {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error
+    ) {
+      return (error as { code?: string }).code === "23505";
+    }
+
+    return false;
+  }
 }
+```
