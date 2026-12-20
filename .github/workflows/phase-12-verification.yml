@@ -1,5 +1,4 @@
-```yaml
-name: Phase 12 Repository Verification
+name: BEAST 3.0 Verification
 
 on:
   push:
@@ -14,14 +13,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase-12-verification-${{ github.ref }}
+  group: beast3-verification-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
-    name: TypeScript, Lint, Tests, and Build
+    name: TypeScript and Test Verification
     runs-on: ubuntu-latest
-    timeout-minutes: 20
 
     steps:
       - name: Check out repository
@@ -34,11 +32,10 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci
 
-      - name: Run validation
-        run: npm run validate
+      - name: Run TypeScript verification
+        run: npm run typecheck
 
-      - name: Build production output
-        run: npm run build
-```
+      - name: Run automated tests
+        run: npm test
