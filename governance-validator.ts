@@ -1,4 +1,4 @@
-
+```ts
 import {
   PolicyVersioning
 } from "./policy-versioning";
@@ -33,6 +33,7 @@ export interface GovernanceValidationRequest {
   operation: string;
   humanApprovalVerified: boolean;
   delegationVerified: boolean;
+  delegationId?: string;
 }
 
 export interface GovernanceValidationResult {
@@ -92,7 +93,10 @@ export class GovernanceValidator {
       });
     };
 
-    const actorValid = Boolean(request.actorId?.trim());
+    // 1. Validate actor identity.
+    const actorValid =
+      typeof request.actorId === "string" &&
+      request.actorId.trim().length > 0;
 
     addCheck(
       "ACTOR_IDENTITY",
@@ -101,27 +105,38 @@ export class GovernanceValidator {
       "CRITICAL",
       actorValid
         ? "Actor identifier was supplied."
-        : "Actor identifier is missing."
+        : "Actor identifier is missing or invalid."
     );
 
-    const operationValid = Boolean(request.operation?.trim());
+    // 2. Validate requested operation.
+    const operationValid =
+      typeof request.operation === "string" &&
+      request.operation.trim().length > 0;
 
     addCheck(
       "OPERATION_DEFINED",
       "Operation definition",
       operationValid,
-      "ERROR",
+      "CRITICAL",
       operationValid
         ? "Operation is identified."
-        : "Operation is missing."
+        : "Operation is missing or invalid."
     );
 
-    const policy = request.requiredPolicyVersion
-      ? this.policies.getVersion(
-          request.policyId,
-          request.requiredPolicyVersion
-        )
-      : this.policies.getActive(request.policyId);
+    // 3. Locate the requested policy version.
+    const policyIdValid =
+      typeof request.policyId === "string" &&
+      request.policyId.trim().length > 0;
+
+    const policy =
+      actorValid && policyIdValid
+        ? request.requiredPolicyVersion
+          ? this.policies.getVersion(
+              request.policyId,
+              request.requiredPolicyVersion
+            )
+          : this.policies.getActive(request.policyId)
+        : undefined;
 
     const policyExists = policy !== undefined;
 
@@ -135,11 +150,12 @@ export class GovernanceValidator {
         : "Required governance policy is unavailable."
     );
 
+    // 4. Verify policy integrity.
     const policyIntegrityValid =
       policyExists &&
       this.policies.verifyIntegrity(
         request.policyId,
-        policy!.version
+        policy.version
       );
 
     addCheck(
@@ -152,10 +168,11 @@ export class GovernanceValidator {
         : "Policy integrity could not be verified."
     );
 
+    // 5. Confirm that the requested version is active.
     const policyIsActive =
       policyExists &&
       this.policies.getActiveVersionNumber(request.policyId) ===
-        policy!.version;
+        policy.version;
 
     addCheck(
       "POLICY_ACTIVE",
@@ -167,27 +184,93 @@ export class GovernanceValidator {
         : "Policy version is not the active version."
     );
 
-    let actorRegistered = false;
+    // 6. Find the actor using the registry's actual public interface.
+    const authorityRecord = actorValid
+      ? this.authorityRegistry.list().find(
+          (record) => record.identityId === request.actorId
+        )
+      : undefined;
 
-    if (actorValid) {
-      try {
-        actorRegistered =
-          this.authorityRegistry.getActor(request.actorId) !== undefined;
-      } catch {
-        actorRegistered = false;
-      }
-    }
+    const now = Date.now();
+
+    const authorityRegistered =
+      authorityRecord !== undefined &&
+      authorityRecord.status === "ACTIVE" &&
+      Date.parse(authorityRecord.validFrom) <= now &&
+      (
+        !authorityRecord.validUntil ||
+        Date.parse(authorityRecord.validUntil) > now
+      );
 
     addCheck(
       "AUTHORITY_REGISTRATION",
       "Authority registry",
-      actorRegistered,
+      authorityRegistered,
       "CRITICAL",
-      actorRegistered
-        ? "Actor exists in the authority registry."
-        : "Actor is not registered in the authority registry."
+      authorityRegistered
+        ? "Actor has an active authority registration."
+        : "Actor is missing, inactive, or outside the registered validity period."
     );
 
+    // 7. Ask the registry to verify permission and delegated authority.
+    let authorityDecision = {
+      allowed: false,
+      reason: "AUTHORITY_CHECK_NOT_PERFORMED"
+    };
+
+    if (authorityRegistered && operationValid) {
+      try {
+        authorityDecision = this.authorityRegistry.check({
+          identityId: request.actorId,
+          permission: request.operation,
+          delegationId: request.delegationId
+        });
+      } catch {
+        authorityDecision = {
+          allowed: false,
+          reason: "AUTHORITY_CHECK_FAILED"
+        };
+      }
+    }
+
+    addCheck(
+      "OPERATION_AUTHORITY",
+      "Operation permission",
+      authorityDecision.allowed,
+      "CRITICAL",
+      authorityDecision.allowed
+        ? "Authority registry approved the requested operation."
+        : `Operation was not authorized: ${authorityDecision.reason}`
+    );
+
+    // 8. Enforce delegation requirements.
+    const delegationExempt =
+      authorityRecord?.role === "EXECUTIVE_GOVERNING_OFFICER" ||
+      authorityRecord?.role === "SYSTEM_SERVICE";
+
+    const delegationValid =
+      !this.requireDelegation ||
+      (
+        delegationExempt ||
+        (
+          request.delegationVerified === true &&
+          typeof request.delegationId === "string" &&
+          request.delegationId.trim().length > 0 &&
+          authorityRecord?.delegationId === request.delegationId
+        )
+      );
+
+    addCheck(
+      "DELEGATION",
+      "Delegated authority",
+      delegationValid,
+      "CRITICAL",
+      delegationValid
+        ? "Delegation requirements are satisfied."
+        : "A verified matching delegation is required."
+    );
+
+    // 9. Enforce human approval.
     const approvalValid =
       !this.requireHumanApproval ||
       request.humanApprovalVerified === true;
@@ -199,29 +282,17 @@ export class GovernanceValidator {
       "ERROR",
       approvalValid
         ? "Human approval requirement is satisfied."
-        : "Human approval is required."
+        : "Verified human approval is required."
     );
 
-    const delegationValid =
-      !this.requireDelegation ||
-      request.delegationVerified === true;
-
-    addCheck(
-      "DELEGATION",
-      "Delegated authority",
-      delegationValid,
-      "CRITICAL",
-      delegationValid
-        ? "Delegation requirement is satisfied."
-        : "Verified delegation is required."
-    );
-
+    // Critical failures prohibit authorization.
     const criticalFailure = checks.some(
       (check) =>
         !check.passed &&
         check.severity === "CRITICAL"
     );
 
+    // Ordinary failures require human review.
     const ordinaryFailure = checks.some(
       (check) =>
         !check.passed &&
@@ -246,3 +317,4 @@ export class GovernanceValidator {
     };
   }
 }
+```
