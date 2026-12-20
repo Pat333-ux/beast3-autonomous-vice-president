@@ -1,7 +1,9 @@
+```typescript
 import {
   ServiceHealthCheck,
   ServiceHealthMonitor,
   HealthMonitorOptions,
+  SystemHealthReport,
 } from "./service-health-monitor.js";
 
 import {
@@ -18,10 +20,8 @@ export interface CreateHealthMonitorOptions {
   readonly alertProvider: HealthAlertProvider;
   readonly intervalMs?: number;
   readonly minimumAlertIntervalMs?: number;
-  readonly monitorOptions?: HealthMonitorOptions;
-  readonly onReport?: Parameters<
-    ConstructorParameters<typeof HealthMonitorScheduler>[0]["onReport"]
-  >[0];
+  readonly monitorOptions?: Omit<HealthMonitorOptions, "checks">;
+  readonly onReport?: (report: SystemHealthReport) => void;
   readonly onError?: (error: Error) => void;
 }
 
@@ -40,10 +40,14 @@ export function createHealthMonitor(
     throw new Error("An alert provider is required.");
   }
 
-  const monitor = new ServiceHealthMonitor(
-    options.checks,
-    options.monitorOptions,
-  );
+  if (!Array.isArray(options.checks) || options.checks.length === 0) {
+    throw new Error("At least one health check is required.");
+  }
+
+  const monitor = new ServiceHealthMonitor({
+    checks: [...options.checks],
+    ...options.monitorOptions,
+  });
 
   const alertService = new HealthAlertService({
     provider: options.alertProvider,
@@ -73,3 +77,4 @@ export function createHealthMonitor(
     },
   };
 }
+```
