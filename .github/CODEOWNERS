@@ -1,0 +1,24 @@
+```text
+# BEAST 3.0 Repository Code Ownership
+# Primary repository owner and designated code reviewer.
+
+* @Pat333-ux
+
+# Executive governance and authority controls.
+ /config/ @Pat333-ux
+ /src/governance/ @Pat333-ux
+ /src/approvals/ @Pat333-ux
+ /src/cryptography/ @Pat333-ux
+
+# Database integrity and migrations.
+ /database/ @Pat333-ux
+ /src/database/ @Pat333-ux
+
+# Security and automated workflows.
+ /.github/ @Pat333-ux
+ /tests/ @Pat333-ux
+
+# Executive administration and operational controls.
+ /src/executive/ @Pat333-ux
+ /src/operations/ @Pat333-ux
+```
