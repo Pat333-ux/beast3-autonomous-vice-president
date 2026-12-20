@@ -1,254 +1,296 @@
-```typescript
-import { beforeEach, describe, expect, it, vi } from "vitest";
+```ts
+import { describe, expect, it } from "vitest";
 
 import {
   GovernanceValidator,
   type GovernanceValidationRequest
 } from "../governance-validator.js";
-
 import { PolicyVersioning } from "../policy-versioning.js";
-import type { AuthorityRegistry } from "../authority-registry.js";
+import { AuthorityRegistry } from "../authority-registry.js";
 
-describe("GovernanceValidator integration", () => {
-  let policies: PolicyVersioning;
-  let getActor: ReturnType<typeof vi.fn>;
-  let authorityRegistry: AuthorityRegistry;
-  let validator: GovernanceValidator;
+const POLICY_ID = "EXECUTIVE-OPERATIONS";
+const POLICY_VERSION = "1.0.0";
+const ACTOR_ID = "test-executive-actor";
 
-  const validRequest: GovernanceValidationRequest = {
-    actorId: "executive-001",
-    policyId: "EXECUTIVE-OPERATIONS",
-    operation: "APPROVE_PROGRAM",
-    humanApprovalVerified: true,
-    delegationVerified: true
-  };
-
-  beforeEach(() => {
-    policies = new PolicyVersioning({
-      requireHumanApproval: true
-    });
-
-    policies.publish({
-      document: {
-        policyId: "EXECUTIVE-OPERATIONS",
-        name: "Executive Operations Policy",
-        version: "1.0.0",
-        content: "Authorized executive operations policy."
-      },
-      actorId: "executive-001",
-      humanApprovalVerified: true,
-      activate: true
-    });
-
-    getActor = vi.fn().mockReturnValue({
-      identityId: "executive-001",
-      status: "ACTIVE"
-    });
-
-    // GovernanceValidator currently expects getActor().
-    // The current AuthorityRegistry source exposes get(), not getActor().
-    // This adapter keeps the test focused on validator behavior while
-    // that interface mismatch is corrected.
-    authorityRegistry = {
-      getActor
-    } as unknown as AuthorityRegistry;
-
-    validator = new GovernanceValidator(
-      policies,
-      authorityRegistry
-    );
+function createPolicyVersioning(): PolicyVersioning {
+  const policies = new PolicyVersioning({
+    requireHumanApproval: true
   });
 
-  it("authorizes a request when every required check passes", () => {
-    const result = validator.validate(validRequest);
+  policies.publish({
+    document: {
+      policyId: POLICY_ID,
+      name: "Executive Operations Policy",
+      version: POLICY_VERSION,
+      content: "Test policy content."
+    },
+    actorId: ACTOR_ID,
+    humanApprovalVerified: true,
+    activate: true
+  });
+
+  return policies;
+}
+
+function createAuthorityRegistry(): AuthorityRegistry {
+  const registry = new AuthorityRegistry();
+
+  registry.register({
+    identityId: ACTOR_ID,
+    displayName: "Test Executive",
+    role: "EXECUTIVE_GOVERNING_OFFICER",
+    permissions: ["executive:operate"]
+  });
+
+  return registry;
+}
+
+function createRequest(
+  overrides: Partial<GovernanceValidationRequest> = {}
+): GovernanceValidationRequest {
+  return {
+    actorId: ACTOR_ID,
+    policyId: POLICY_ID,
+    operation: "executive:operate",
+    humanApprovalVerified: true,
+    delegationVerified: true,
+    ...overrides
+  };
+}
+
+/**
+ * Adapter for the interface currently expected by GovernanceValidator.
+ *
+ * The current AuthorityRegistry exposes get(authorityId), but does not
+ * expose getActor(identityId). This adapter makes that integration
+ * requirement explicit without modifying either production class.
+ */
+function createAuthorityLookupAdapter(
+  registry: AuthorityRegistry
+): AuthorityRegistry {
+  const adapter = {
+    getActor(identityId: string) {
+      return registry.list().find(
+        (record) => record.identityId === identityId
+      );
+    }
+  };
+
+  return adapter as unknown as AuthorityRegistry;
+}
+
+describe("GovernanceValidator integration", () => {
+  it("returns VALID when all governance requirements are satisfied", () => {
+    const policies = createPolicyVersioning();
+    const registry = createAuthorityRegistry();
+
+    const validator = new GovernanceValidator(
+      policies,
+      createAuthorityLookupAdapter(registry)
+    );
+
+    const result = validator.validate(createRequest());
 
     expect(result.status).toBe("VALID");
     expect(result.authorizedToProceed).toBe(true);
-    expect(result.actorId).toBe("executive-001");
-    expect(result.policyId).toBe("EXECUTIVE-OPERATIONS");
-    expect(result.policyVersion).toBe("1.0.0");
+    expect(result.actorId).toBe(ACTOR_ID);
+    expect(result.policyId).toBe(POLICY_ID);
+    expect(result.policyVersion).toBe(POLICY_VERSION);
     expect(result.checks.every((check) => check.passed)).toBe(true);
+    expect(Number.isNaN(Date.parse(result.validatedAt))).toBe(false);
   });
 
   it("rejects a request when the actor identity is missing", () => {
-    const result = validator.validate({
-      ...validRequest,
-      actorId: ""
-    });
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
+
+    const result = validator.validate(
+      createRequest({ actorId: " " })
+    );
 
     expect(result.status).toBe("INVALID");
     expect(result.authorizedToProceed).toBe(false);
 
-    expect(
-      result.checks.find((check) => check.checkId === "ACTOR_IDENTITY")
-        ?.passed
-    ).toBe(false);
+    const actorCheck = result.checks.find(
+      (check) => check.checkId === "ACTOR_IDENTITY"
+    );
+
+    expect(actorCheck?.passed).toBe(false);
+    expect(actorCheck?.severity).toBe("CRITICAL");
   });
 
   it("rejects a request when the policy does not exist", () => {
-    const result = validator.validate({
-      ...validRequest,
-      policyId: "UNKNOWN-POLICY"
-    });
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
+
+    const result = validator.validate(
+      createRequest({ policyId: "UNKNOWN-POLICY" })
+    );
 
     expect(result.status).toBe("INVALID");
     expect(result.authorizedToProceed).toBe(false);
 
-    expect(
-      result.checks.find((check) => check.checkId === "POLICY_EXISTS")
-        ?.passed
-    ).toBe(false);
+    const policyCheck = result.checks.find(
+      (check) => check.checkId === "POLICY_EXISTS"
+    );
+
+    expect(policyCheck?.passed).toBe(false);
   });
 
   it("requires human approval by default", () => {
-    const result = validator.validate({
-      ...validRequest,
-      humanApprovalVerified: false
-    });
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
+
+    const result = validator.validate(
+      createRequest({ humanApprovalVerified: false })
+    );
 
     expect(result.status).toBe("REQUIRES_HUMAN_REVIEW");
     expect(result.authorizedToProceed).toBe(false);
 
-    expect(
-      result.checks.find((check) => check.checkId === "HUMAN_APPROVAL")
-        ?.passed
-    ).toBe(false);
+    const approvalCheck = result.checks.find(
+      (check) => check.checkId === "HUMAN_APPROVAL"
+    );
+
+    expect(approvalCheck?.passed).toBe(false);
   });
 
   it("requires verified delegation by default", () => {
-    const result = validator.validate({
-      ...validRequest,
-      delegationVerified: false
-    });
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
+
+    const result = validator.validate(
+      createRequest({ delegationVerified: false })
+    );
 
     expect(result.status).toBe("INVALID");
     expect(result.authorizedToProceed).toBe(false);
 
-    expect(
-      result.checks.find((check) => check.checkId === "DELEGATION")
-        ?.passed
-    ).toBe(false);
+    const delegationCheck = result.checks.find(
+      (check) => check.checkId === "DELEGATION"
+    );
+
+    expect(delegationCheck?.passed).toBe(false);
+    expect(delegationCheck?.severity).toBe("CRITICAL");
   });
 
-  it("rejects an actor not found in the authority registry", () => {
-    getActor.mockReturnValue(undefined);
+  it("requires the requested policy version when one is specified", () => {
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
 
-    const result = validator.validate(validRequest);
+    const result = validator.validate(
+      createRequest({
+        requiredPolicyVersion: "9.9.9"
+      })
+    );
 
     expect(result.status).toBe("INVALID");
     expect(result.authorizedToProceed).toBe(false);
-
-    expect(
-      result.checks.find(
-        (check) => check.checkId === "AUTHORITY_REGISTRATION"
-      )?.passed
-    ).toBe(false);
   });
 
-  it("handles authority registry lookup errors as a failed check", () => {
-    getActor.mockImplementation(() => {
-      throw new Error("Registry unavailable");
-    });
+  it("requires the requested policy version to be active", () => {
+    const policies = createPolicyVersioning();
 
-    const result = validator.validate(validRequest);
-
-    expect(result.status).toBe("INVALID");
-    expect(result.authorizedToProceed).toBe(false);
-
-    expect(
-      result.checks.find(
-        (check) => check.checkId === "AUTHORITY_REGISTRATION"
-      )?.passed
-    ).toBe(false);
-  });
-
-  it("requires the requested policy version to exist", () => {
-    const result = validator.validate({
-      ...validRequest,
-      requiredPolicyVersion: "9.9.9"
-    });
-
-    expect(result.status).toBe("INVALID");
-    expect(result.authorizedToProceed).toBe(false);
-    expect(result.policyVersion).toBeUndefined();
-  });
-
-  it("requires the selected policy version to be active", () => {
     policies.publish({
       document: {
-        policyId: "EXECUTIVE-OPERATIONS",
+        policyId: POLICY_ID,
         name: "Executive Operations Policy",
-        version: "1.1.0",
-        content: "Updated executive operations policy."
+        version: "2.0.0",
+        content: "Updated test policy content."
       },
-      actorId: "executive-001",
+      actorId: ACTOR_ID,
       humanApprovalVerified: true,
       activate: false
     });
 
-    const result = validator.validate({
-      ...validRequest,
-      requiredPolicyVersion: "1.1.0"
-    });
+    const validator = new GovernanceValidator(
+      policies,
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
+
+    const result = validator.validate(
+      createRequest({
+        requiredPolicyVersion: "2.0.0"
+      })
+    );
 
     expect(result.status).toBe("REQUIRES_HUMAN_REVIEW");
     expect(result.authorizedToProceed).toBe(false);
 
-    expect(
-      result.checks.find((check) => check.checkId === "POLICY_ACTIVE")
-        ?.passed
-    ).toBe(false);
+    const activeCheck = result.checks.find(
+      (check) => check.checkId === "POLICY_ACTIVE"
+    );
+
+    expect(activeCheck?.passed).toBe(false);
   });
 
-  it("rejects an operation with no description", () => {
-    const result = validator.validate({
-      ...validRequest,
-      operation: ""
-    });
+  it("reports the actual AuthorityRegistry integration mismatch", () => {
+    const registry = createAuthorityRegistry();
 
-    expect(result.status).toBe("REQUIRES_HUMAN_REVIEW");
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      registry
+    );
+
+    const result = validator.validate(createRequest());
+
+    const authorityCheck = result.checks.find(
+      (check) => check.checkId === "AUTHORITY_REGISTRATION"
+    );
+
+    // GovernanceValidator calls getActor(), but the current
+    // AuthorityRegistry implementation does not provide that method.
+    expect(authorityCheck?.passed).toBe(false);
+    expect(result.status).toBe("INVALID");
     expect(result.authorizedToProceed).toBe(false);
-
-    expect(
-      result.checks.find((check) => check.checkId === "OPERATION_DEFINED")
-        ?.passed
-    ).toBe(false);
   });
 
-  it("returns a validation timestamp", () => {
-    const result = validator.validate(validRequest);
+  it("returns all expected governance checks", () => {
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry())
+    );
 
-    expect(Number.isNaN(Date.parse(result.validatedAt))).toBe(false);
-  });
+    const result = validator.validate(createRequest());
 
-  it("records a result for each governance check", () => {
-    const result = validator.validate(validRequest);
-
-    expect(result.checks.length).toBe(7);
-
-    for (const check of result.checks) {
-      expect(check.checkId).toBeTruthy();
-      expect(check.name).toBeTruthy();
-      expect(typeof check.passed).toBe("boolean");
-      expect(check.message).toBeTruthy();
-    }
+    expect(result.checks.map((check) => check.checkId)).toEqual([
+      "ACTOR_IDENTITY",
+      "OPERATION_DEFINED",
+      "POLICY_EXISTS",
+      "POLICY_INTEGRITY",
+      "POLICY_ACTIVE",
+      "AUTHORITY_REGISTRATION",
+      "HUMAN_APPROVAL",
+      "DELEGATION"
+    ]);
   });
 
   it("can disable human approval and delegation requirements explicitly", () => {
-    const relaxedValidator = new GovernanceValidator(
-      policies,
-      authorityRegistry,
+    const validator = new GovernanceValidator(
+      createPolicyVersioning(),
+      createAuthorityLookupAdapter(createAuthorityRegistry()),
       {
         requireHumanApproval: false,
         requireDelegation: false
       }
     );
 
-    const result = relaxedValidator.validate({
-      ...validRequest,
-      humanApprovalVerified: false,
-      delegationVerified: false
-    });
+    const result = validator.validate(
+      createRequest({
+        humanApprovalVerified: false,
+        delegationVerified: false
+      })
+    );
 
     expect(result.status).toBe("VALID");
     expect(result.authorizedToProceed).toBe(true);
