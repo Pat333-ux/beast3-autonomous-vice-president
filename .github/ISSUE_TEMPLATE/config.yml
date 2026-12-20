@@ -1,0 +1,12 @@
+```yaml
+blank_issues_enabled: false
+
+contact_links:
+  - name: Security Vulnerability Reporting
+    url: https://github.com/Pat333-ux/beast3-autonomous-vice-president/security/advisories/new
+    about: Privately report a security vulnerability. Do not publish sensitive security details in public issues.
+
+  - name: BEAST 3.0 Repository Documentation
+    url: https://github.com/Pat333-ux/beast3-autonomous-vice-president/tree/main/docs
+    about: Review project documentation before submitting a question or request.
+```
